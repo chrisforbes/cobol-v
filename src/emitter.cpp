@@ -1,4 +1,5 @@
 #include "emitter.hpp"
+#include <spirv/unified1/GLSL.std.450.h>
 #include <fstream>
 #include <cstring>
 #include <string>
@@ -87,13 +88,19 @@ static bool isExtendedFormat(spirv::ImageFormat fmt) {
 }
 
 static std::map<std::string, uint32_t> glslOps = {
-    {"ROUND", 1}, {"TRUNC", 3}, {"ABS", 4}, {"SIGN", 6}, {"FLOOR", 8}, {"CEIL", 9}, {"FRACT", 10},
-    {"SIN", 13}, {"COS", 14}, {"TAN", 15}, {"ASIN", 16}, {"ACOS", 17}, {"ATAN", 18},
-    {"POW", 26}, {"EXP", 27}, {"LOG", 28}, {"SQRT", 31}, {"INVERSESQRT", 32},
-    {"MIN", 37}, {"MAX", 40}, {"CLAMP", 43}, {"MIX", 46}, {"STEP", 48}, {"SMOOTHSTEP", 49},
-    {"LENGTH", 66}, {"DISTANCE", 67}, {"CROSS", 71}, {"NORMALIZE", 72}, {"FACEFORWARD", 73},
-    {"REFLECT", 74}, {"REFRACT", 75},
-    {"FREXP", 52}, {"MODF", 36} 
+    {"ROUND", GLSLstd450Round}, {"TRUNC", GLSLstd450Trunc}, {"ABS", GLSLstd450FAbs},
+    {"SIGN", GLSLstd450FSign}, {"FLOOR", GLSLstd450Floor}, {"CEIL", GLSLstd450Ceil},
+    {"FRACT", GLSLstd450Fract},
+    {"SIN", GLSLstd450Sin}, {"COS", GLSLstd450Cos}, {"TAN", GLSLstd450Tan},
+    {"ASIN", GLSLstd450Asin}, {"ACOS", GLSLstd450Acos}, {"ATAN", GLSLstd450Atan},
+    {"POW", GLSLstd450Pow}, {"EXP", GLSLstd450Exp}, {"LOG", GLSLstd450Log},
+    {"SQRT", GLSLstd450Sqrt}, {"INVERSESQRT", GLSLstd450InverseSqrt},
+    {"MIN", GLSLstd450FMin}, {"MAX", GLSLstd450FMax}, {"CLAMP", GLSLstd450FClamp},
+    {"MIX", GLSLstd450FMix}, {"STEP", GLSLstd450Step}, {"SMOOTHSTEP", GLSLstd450SmoothStep},
+    {"LENGTH", GLSLstd450Length}, {"DISTANCE", GLSLstd450Distance}, {"CROSS", GLSLstd450Cross},
+    {"NORMALIZE", GLSLstd450Normalize}, {"FACEFORWARD", GLSLstd450FaceForward},
+    {"REFLECT", GLSLstd450Reflect}, {"REFRACT", GLSLstd450Refract},
+    {"FREXP", GLSLstd450FrexpStruct}, {"MODF", GLSLstd450ModfStruct}
 };
 
 static std::map<std::string, uint32_t> coreOps = {
