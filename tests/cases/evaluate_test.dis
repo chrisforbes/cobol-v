@@ -1,0 +1,48 @@
+; SPIR-V
+; Version: 1.0
+; Generator: Khronos; 0
+; Bound: 26
+; Schema: 0
+               OpCapability Shader
+          %2 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %1 "MAIN"
+               OpExecutionMode %1 LocalSize 1 1 1
+       %void = OpTypeVoid
+          %4 = OpTypeFunction %void
+        %int = OpTypeInt 32 1
+%_ptr_Private_int = OpTypePointer Private %int
+      %int_2 = OpConstant %int 2
+          %6 = OpVariable %_ptr_Private_int Private %int_2
+      %int_0 = OpConstant %int 0
+          %9 = OpVariable %_ptr_Private_int Private %int_0
+     %int_99 = OpConstant %int 99
+     %int_20 = OpConstant %int 20
+      %int_1 = OpConstant %int 1
+      %float = OpTypeFloat 32
+          %1 = OpFunction %void None %4
+         %11 = OpLabel
+         %12 = OpLoad %int %6
+               OpSelectionMerge %13 None
+               OpSwitch %12 %14 -1 %15 1 %16 2 %16
+         %15 = OpLabel
+               OpStore %9 %int_99
+               OpBranch %13
+         %16 = OpLabel
+               OpStore %9 %int_20
+               OpBranch %13
+         %14 = OpLabel
+               OpStore %9 %int_0
+               OpBranch %13
+         %13 = OpLabel
+         %19 = OpLoad %int %9
+               OpSelectionMerge %20 None
+               OpSwitch %19 %20 20 %21
+         %21 = OpLabel
+         %22 = OpLoad %int %9
+         %25 = OpIAdd %int %22 %int_1
+               OpStore %9 %25
+               OpBranch %20
+         %20 = OpLabel
+               OpReturn
+               OpFunctionEnd

@@ -51,6 +51,7 @@ private:
     std::unique_ptr<StatementNode> parseSetStatement();
     std::unique_ptr<StatementNode> parseComputeStatement();
     std::unique_ptr<StatementNode> parseIfStatement();
+    std::unique_ptr<StatementNode> parseEvaluateStatement();
     std::unique_ptr<StatementNode> parsePerformStatement();
     std::unique_ptr<StatementNode> parseOutOfLinePerform(const Token& performToken);
     std::unique_ptr<StatementNode> parseReadStatement();

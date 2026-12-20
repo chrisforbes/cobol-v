@@ -475,7 +475,9 @@ Used for workgroup-level synchronization.
 - **SYNC WORKGROUP**: Emits a SPIR-V `OpControlBarrier` with workgroup scope and appropriate memory semantics to ensure all invocations in the workgroup reach the barrier and all memory accesses are visible.
 
 ### 3.7 IF Statement
-Conditional branching based on boolean expressions. Supports optional `ELSE` and nested blocks.
+- **Conditional (`IF` / `ELSE` / `END-IF`)**: Conditional branching based on boolean expressions. Supports optional `ELSE` and nested blocks.
+- **Multi-way Branch (`EVALUATE` / `WHEN` / `WHEN OTHER` / `END-EVALUATE`)**: Integer switch (`OpSwitch`). Selector must be a scalar `PIC I` or `PIC U`. Consecutive `WHEN <int>` clauses share a body, and `WHEN OTHER` provides the default branch.
+- **Bit Reinterpretation & Modulo**: `FLOAT-TO-BITS(x)` (`OpBitcast` float → uint), `BITS-TO-FLOAT(x)` (`OpBitcast` int/uint → float), and `A MOD B` (`OpSRem` / `OpUMod` / `OpFRem`).
 - **Syntax**:
   ```cobol
   IF [condition]

@@ -147,6 +147,26 @@ public:
             indentLevel--;
         } else if (auto call = dynamic_cast<const PerformParagraphNode*>(&stmt)) {
             indent(); std::cout << "PERFORM " << call->paragraphName << "\n";
+        } else if (auto evalStmt = dynamic_cast<const EvaluateStatementNode*>(&stmt)) {
+            indent(); std::cout << "EVALUATE\n";
+            indentLevel++;
+            indent(); std::cout << "Selector:\n";
+            indentLevel++; dumpExpression(*evalStmt->selector); indentLevel--;
+            for (const auto& c : evalStmt->cases) {
+                indent(); std::cout << "WHEN";
+                for (int64_t v : c.values) std::cout << " " << v;
+                std::cout << ":\n";
+                indentLevel++;
+                for (const auto& s : c.body) dumpStatement(*s);
+                indentLevel--;
+            }
+            if (evalStmt->hasOther) {
+                indent(); std::cout << "WHEN OTHER:\n";
+                indentLevel++;
+                for (const auto& s : evalStmt->otherBranch) dumpStatement(*s);
+                indentLevel--;
+            }
+            indentLevel--;
         } else if (auto perf = dynamic_cast<const PerformStatementNode*>(&stmt)) {
             indent(); std::cout << "PERFORM";
             if (perf->timesExpr) {

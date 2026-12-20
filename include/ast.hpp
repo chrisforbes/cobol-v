@@ -317,6 +317,19 @@ public:
     std::vector<std::unique_ptr<StatementNode>> elseBranch;
 };
 
+struct EvaluateCase {
+    std::vector<int64_t> values; // One or more integer case literals sharing this body
+    std::vector<std::unique_ptr<StatementNode>> body;
+};
+
+class EvaluateStatementNode : public StatementNode {
+public:
+    std::unique_ptr<ExpressionNode> selector;
+    std::vector<EvaluateCase> cases;
+    std::vector<std::unique_ptr<StatementNode>> otherBranch;
+    bool hasOther = false;
+};
+
 // Out-of-line PERFORM of a paragraph. The looping forms (PERFORM para n TIMES,
 // UNTIL, VARYING) are a PerformStatementNode whose body is one of these.
 class PerformParagraphNode : public StatementNode {

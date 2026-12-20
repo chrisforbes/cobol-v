@@ -44,6 +44,9 @@ void Emitter::scanForLoops(const ProgramNode& program) {
                         } else if (auto ifStmt = dynamic_cast<const IfStatementNode*>(stmt)) {
                             scanStatements(ifStmt->thenBranch);
                             scanStatements(ifStmt->elseBranch);
+                        } else if (auto evalStmt = dynamic_cast<const EvaluateStatementNode*>(stmt)) {
+                            for (const auto& c : evalStmt->cases) scanStatements(c.body);
+                            scanStatements(evalStmt->otherBranch);
                         } else if (auto rqRead = dynamic_cast<const RayQueryReadNode*>(stmt)) {
                             scanStatements(rqRead->atEnd);
                             scanStatements(rqRead->notAtEnd);
@@ -63,6 +66,9 @@ void Emitter::scanStatements(const std::vector<std::unique_ptr<StatementNode>>& 
         } else if (auto ifStmt = dynamic_cast<const IfStatementNode*>(stmt.get())) {
             scanStatements(ifStmt->thenBranch);
             scanStatements(ifStmt->elseBranch);
+        } else if (auto evalStmt = dynamic_cast<const EvaluateStatementNode*>(stmt.get())) {
+            for (const auto& c : evalStmt->cases) scanStatements(c.body);
+            scanStatements(evalStmt->otherBranch);
         } else if (auto rqRead = dynamic_cast<const RayQueryReadNode*>(stmt.get())) {
             scanStatements(rqRead->atEnd);
             scanStatements(rqRead->notAtEnd);
@@ -152,6 +158,9 @@ void Emitter::collectPerformTargets(const std::vector<std::unique_ptr<StatementN
         else if (auto ifStmt = dynamic_cast<const IfStatementNode*>(stmt.get())) {
             collectPerformTargets(ifStmt->thenBranch, targets);
             collectPerformTargets(ifStmt->elseBranch, targets);
+        } else if (auto evalStmt = dynamic_cast<const EvaluateStatementNode*>(stmt.get())) {
+            for (const auto& c : evalStmt->cases) collectPerformTargets(c.body, targets);
+            collectPerformTargets(evalStmt->otherBranch, targets);
         } else if (auto rqRead = dynamic_cast<const RayQueryReadNode*>(stmt.get())) {
             collectPerformTargets(rqRead->atEnd, targets);
             collectPerformTargets(rqRead->notAtEnd, targets);
@@ -182,6 +191,7 @@ void Emitter::emitStatement(const StatementNode& stmt) {
         emitOp(spirv::OpReturn, {});
     }
     else if (auto ifStmt = dynamic_cast<const IfStatementNode*>(&stmt)) emitIfStatement(*ifStmt);
+    else if (auto evalStmt = dynamic_cast<const EvaluateStatementNode*>(&stmt)) emitEvaluateStatement(*evalStmt);
     else if (auto perf = dynamic_cast<const PerformStatementNode*>(&stmt)) emitPerformStatement(*perf);
     else if (auto call = dynamic_cast<const PerformParagraphNode*>(&stmt)) {
         emitOp(spirv::OpFunctionCall, {voidTypeId, allocateId(), findParagraphFunction(call->paragraphName)->functionId});
@@ -240,6 +250,38 @@ void Emitter::emitIfStatement(const IfStatementNode& node) {
 void Emitter::emitBranchBody(const std::vector<std::unique_ptr<StatementNode>>& body, uint32_t mergeLabel) {
     emitStatements(body);
     if (!blockTerminated) emitOp(spirv::OpBranch, {mergeLabel});
+}
+
+void Emitter::emitEvaluateStatement(const EvaluateStatementNode& node) {
+    uint32_t selId = emitExpression(*node.selector);
+    uint32_t mergeLabel = allocateId();
+    uint32_t defaultLabel = node.hasOther ? allocateId() : mergeLabel;
+
+    std::vector<uint32_t> caseLabels;
+    caseLabels.reserve(node.cases.size());
+    for (size_t i = 0; i < node.cases.size(); ++i) {
+        caseLabels.push_back(allocateId());
+    }
+
+    emitOp(spirv::OpSelectionMerge, {mergeLabel, 0});
+    std::vector<uint32_t> switchOperands = {selId, defaultLabel};
+    for (size_t i = 0; i < node.cases.size(); ++i) {
+        for (int64_t val : node.cases[i].values) {
+            switchOperands.push_back(static_cast<uint32_t>(val));
+            switchOperands.push_back(caseLabels[i]);
+        }
+    }
+    emitOp(spirv::OpSwitch, switchOperands);
+
+    for (size_t i = 0; i < node.cases.size(); ++i) {
+        emitOp(spirv::OpLabel, {caseLabels[i]});
+        emitBranchBody(node.cases[i].body, mergeLabel);
+    }
+    if (node.hasOther) {
+        emitOp(spirv::OpLabel, {defaultLabel});
+        emitBranchBody(node.otherBranch, mergeLabel);
+    }
+    emitOp(spirv::OpLabel, {mergeLabel});
 }
 
 void Emitter::emitPerformStatement(const PerformStatementNode& node) {
