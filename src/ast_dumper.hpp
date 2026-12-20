@@ -132,6 +132,8 @@ public:
                 indentLevel++; for (auto const& s : ifs->elseBranch) dumpStatement(*s); indentLevel--;
             }
             indentLevel--;
+        } else if (auto call = dynamic_cast<const PerformParagraphNode*>(&stmt)) {
+            indent(); std::cout << "PERFORM " << call->paragraphName << "\n";
         } else if (auto perf = dynamic_cast<const PerformStatementNode*>(&stmt)) {
             indent(); std::cout << "PERFORM";
             if (perf->timesExpr) {

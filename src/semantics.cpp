@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <set>
 #include <iostream>
+#include <functional>
 
 namespace cobolv {
 
@@ -27,10 +28,78 @@ void SemanticAnalyzer::analyze(const ProgramNode& program) {
     }
 
     // Pass 3: Process PROCEDURE DIVISION (Statements)
+    paragraphs.clear();
+    performEdges.clear();
     for (const auto& div : program.divisions) {
         if (div->divisionType == TokenType::PROCEDURE) {
+            collectParagraphs(*div);
             visitDivision(*div);
+            validatePerformGraph();
         }
+    }
+}
+
+void SemanticAnalyzer::collectParagraphs(const DivisionNode& procedure) {
+    for (const auto& section : procedure.sections) {
+        if (paragraphs.count(section->name)) {
+            error("Duplicate paragraph name '" + section->name + "'.", section->line, section->column);
+        }
+        paragraphs[section->name] = section.get();
+    }
+}
+
+bool SemanticAnalyzer::containsGoBack(const std::vector<std::unique_ptr<StatementNode>>& statements) {
+    for (const auto& stmt : statements) {
+        if (dynamic_cast<const GoBackNode*>(stmt.get())) return true;
+        if (auto ifStmt = dynamic_cast<const IfStatementNode*>(stmt.get())) {
+            if (containsGoBack(ifStmt->thenBranch) || containsGoBack(ifStmt->elseBranch)) return true;
+        } else if (auto perf = dynamic_cast<const PerformStatementNode*>(stmt.get())) {
+            if (containsGoBack(perf->body)) return true;
+        } else if (auto rqRead = dynamic_cast<const RayQueryReadNode*>(stmt.get())) {
+            if (containsGoBack(rqRead->atEnd) || containsGoBack(rqRead->notAtEnd)) return true;
+        }
+    }
+    return false;
+}
+
+void SemanticAnalyzer::validatePerformGraph() {
+    std::set<std::string> performed;
+    for (const auto& [from, targets] : performEdges) performed.insert(targets.begin(), targets.end());
+
+    // A performed paragraph becomes a SPIR-V function, which cannot end the invocation.
+    for (const auto& name : performed) {
+        const SectionNode* para = paragraphs.at(name);
+        for (const auto& child : para->children) {
+            auto stmt = dynamic_cast<const StatementNode*>(child.get());
+            if (!stmt) continue;
+            bool found = dynamic_cast<const GoBackNode*>(stmt) != nullptr;
+            if (auto ifStmt = dynamic_cast<const IfStatementNode*>(stmt)) found = containsGoBack(ifStmt->thenBranch) || containsGoBack(ifStmt->elseBranch);
+            else if (auto perf = dynamic_cast<const PerformStatementNode*>(stmt)) found = containsGoBack(perf->body);
+            else if (auto rqRead = dynamic_cast<const RayQueryReadNode*>(stmt)) found = containsGoBack(rqRead->atEnd) || containsGoBack(rqRead->notAtEnd);
+            if (found) {
+                error("GOBACK is not allowed in paragraph '" + name + "', which is the target of a PERFORM.", stmt->line, stmt->column);
+            }
+        }
+    }
+
+    // SPIR-V forbids recursion, so the PERFORM graph must be acyclic.
+    std::map<std::string, int> state; // 0 = unvisited, 1 = on stack, 2 = done
+    std::function<void(const std::string&)> visit = [&](const std::string& name) {
+        state[name] = 1;
+        auto it = performEdges.find(name);
+        if (it != performEdges.end()) {
+            for (const auto& target : it->second) {
+                if (state[target] == 1) {
+                    const SectionNode* para = paragraphs.at(target);
+                    error("Paragraph '" + target + "' PERFORMs itself, directly or through other paragraphs; recursion is not supported.", para->line, para->column);
+                }
+                if (state[target] == 0) visit(target);
+            }
+        }
+        state[name] = 2;
+    };
+    for (const auto& [name, para] : paragraphs) {
+        if (state[name] == 0) visit(name);
     }
 }
 
@@ -42,6 +111,7 @@ void SemanticAnalyzer::visitDivision(const DivisionNode& division) {
 
 void SemanticAnalyzer::visitSection(const SectionNode& section) {
     currentSection = section.getSectionType();
+    currentParagraph = section.name;
     for (const auto& child : section.children) {
         visitNode(*child);
     }
@@ -203,6 +273,12 @@ void SemanticAnalyzer::visitStatement(const StatementNode& stmt) {
         }
         for (const auto& s : ifStmt->thenBranch) visitStatement(*s);
         for (const auto& s : ifStmt->elseBranch) visitStatement(*s);
+    }
+    else if (auto call = dynamic_cast<const PerformParagraphNode*>(&stmt)) {
+        if (!paragraphs.count(call->paragraphName)) {
+            error("PERFORM of unknown paragraph '" + call->paragraphName + "'.", call->line, call->column);
+        }
+        performEdges[currentParagraph].insert(call->paragraphName);
     }
     else if (auto perf = dynamic_cast<const PerformStatementNode*>(&stmt)) {
         if (perf->varyingVar) {

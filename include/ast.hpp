@@ -288,6 +288,13 @@ public:
     std::vector<std::unique_ptr<StatementNode>> elseBranch;
 };
 
+// Out-of-line PERFORM of a paragraph. The looping forms (PERFORM para n TIMES,
+// UNTIL, VARYING) are a PerformStatementNode whose body is one of these.
+class PerformParagraphNode : public StatementNode {
+public:
+    std::string paragraphName;
+};
+
 class PerformStatementNode : public StatementNode {
 public:
     // VARYING variant
