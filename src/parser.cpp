@@ -1,5 +1,6 @@
 #include "parser.hpp"
 #include <stdexcept>
+#include <map>
 
 namespace cobolv {
 
@@ -188,6 +189,7 @@ std::unique_ptr<AstNode> Parser::parseSelect() {
         else if (match(TokenType::ACCESS_PUSH)) node->organization = OrganizationType::ACCESS_PUSH;
         else if (match(TokenType::ACCESS_UNIFORM)) node->organization = OrganizationType::ACCESS_UNIFORM;
         else if (match(TokenType::ACCESS_STORAGE)) node->organization = OrganizationType::ACCESS_STORAGE;
+        else if (match(TokenType::ACCELERATION_STRUCTURE)) node->organization = OrganizationType::ACCELERATION_STRUCTURE;
     }
 
     if (match(TokenType::ACCESS)) {
@@ -391,6 +393,7 @@ std::unique_ptr<DataItemNode> Parser::parseDataItem() {
     item->level = std::stoi(levelToken.lexeme);
     item->name = consumeIdentifier("Expected data name").lexeme;
     
+    bool hasPic = check(TokenType::PIC);
     if (match(TokenType::PIC)) {
         if (match(TokenType::FLOAT)) {
             item->dataType.baseType = BaseType::FLOAT;
@@ -435,6 +438,18 @@ std::unique_ptr<DataItemNode> Parser::parseDataItem() {
         }
     }
     
+    if (match(TokenType::USAGE)) {
+        match(TokenType::IS);
+        if (match(TokenType::RAY_QUERY)) {
+            if (hasPic) {
+                throw std::runtime_error("RAY-QUERY item '" + item->name + "' cannot have a PIC clause (line " + std::to_string(levelToken.line) + ")");
+            }
+            item->dataType.baseType = BaseType::RAY_QUERY;
+        } else {
+            throw std::runtime_error("Expected RAY-QUERY after USAGE IS (line " + std::to_string(peek().line) + ", column " + std::to_string(peek().column) + ")");
+        }
+    }
+
     if (match(TokenType::IS)) {
         if (match(TokenType::BUILT_IN)) {
             item->isBuiltIn = true;
@@ -570,6 +585,18 @@ std::unique_ptr<StatementNode> Parser::parseStatement() {
     else if (check(TokenType::INTERPOLATE)) {
         node = parseInterpolateStatement();
     }
+    else if (check(TokenType::START)) {
+        node = parseRayQueryStartStatement();
+    }
+    else if (check(TokenType::CONFIRM)) {
+        node = parseRayQueryConfirmStatement();
+    }
+    else if (check(TokenType::GENERATE)) {
+        node = parseRayQueryGenerateStatement();
+    }
+    else if (check(TokenType::TERMINATE)) {
+        node = parseRayQueryTerminateStatement();
+    }
     
     if (node) {
         node->line = startLine;
@@ -686,8 +713,15 @@ std::unique_ptr<StatementNode> Parser::parsePerformStatement() {
 
 std::unique_ptr<StatementNode> Parser::parseReadStatement() {
     consume(TokenType::READ, "Expected READ");
+    std::string resourceName = consumeIdentifier("Expected image name").lexeme;
+
+    // READ query NEXT ... is ray query traversal, not an image read.
+    if (check(TokenType::NEXT)) {
+        return parseRayQueryReadStatement(resourceName);
+    }
+
     auto node = std::make_unique<ReadNode>();
-    node->imageName = consumeIdentifier("Expected image name").lexeme;
+    node->imageName = resourceName;
     
     if (match(TokenType::WITH)) {
         node->samplerName = consumeIdentifier("Expected sampler name").lexeme;
@@ -862,13 +896,13 @@ std::unique_ptr<ExpressionNode> Parser::parseComparison() {
         } else if (match(TokenType::EQUAL)) {
             match(TokenType::TO);
             op = TokenType::EQUAL;
-        } else if (match(TokenType::NOT)) {
-            if (match(TokenType::EQUAL)) {
-                match(TokenType::TO);
-                op = TokenType::NOT_EQUAL;
-            } else {
-                throw std::runtime_error("Unexpected NOT in comparison");
-            }
+        } else if (check(TokenType::NOT) && checkNext(TokenType::EQUAL)) {
+            // Only consume NOT when it introduces NOT EQUAL; otherwise it belongs
+            // to the enclosing construct (e.g. NOT AT END).
+            advance();
+            advance();
+            match(TokenType::TO);
+            op = TokenType::NOT_EQUAL;
         }
 
         if (op == TokenType::UNKNOWN) break;
@@ -1012,6 +1046,19 @@ bool Parser::check(TokenType type) const {
     return peek().type == type;
 }
 
+bool Parser::checkNext(TokenType type) const {
+    if (current + 1 >= tokens.size()) return false;
+    return tokens[current + 1].type == type;
+}
+
+// Contextual keywords are ordinary identifiers that only carry meaning in one
+// position (ray flags, INQUIRE property names). Keeping them out of the keyword
+// table means programs can still use them as data names.
+bool Parser::checkContextual(const std::string& word) const {
+    if (isAtEnd()) return false;
+    return peek().type == TokenType::IDENTIFIER && peek().lexeme == word;
+}
+
 bool Parser::match(TokenType type) {
     if (check(type)) {
         advance();
@@ -1091,14 +1138,50 @@ std::unique_ptr<StatementNode> Parser::parseInquireStatement() {
     consume(TokenType::INQUIRE, "Expected INQUIRE");
     auto node = std::make_unique<InquireStatementNode>();
     node->resourceName = consumeIdentifier("Expected resource name after INQUIRE").lexeme;
+
+    if (match(TokenType::CANDIDATE)) node->intersection = RayQueryIntersection::CANDIDATE;
+    else if (match(TokenType::COMMITTED)) node->intersection = RayQueryIntersection::COMMITTED;
     
     consume(TokenType::FOR, "Expected FOR after resource name");
     if (match(TokenType::SIZE)) {
         node->queryType = InquireQueryType::SIZE;
     } else if (match(TokenType::LEVELS)) {
         node->queryType = InquireQueryType::LEVELS;
+    } else if (checkIdentifier()) {
+        static const std::map<std::string, RayQueryProperty> rayProperties = {
+            {"TYPE", RayQueryProperty::TYPE},
+            {"DISTANCE", RayQueryProperty::DISTANCE},
+            {"INSTANCE-CUSTOM-INDEX", RayQueryProperty::INSTANCE_CUSTOM_INDEX},
+            {"INSTANCE-ID", RayQueryProperty::INSTANCE_ID},
+            {"INSTANCE-SBT-OFFSET", RayQueryProperty::INSTANCE_SBT_OFFSET},
+            {"GEOMETRY-INDEX", RayQueryProperty::GEOMETRY_INDEX},
+            {"PRIMITIVE-INDEX", RayQueryProperty::PRIMITIVE_INDEX},
+            {"BARYCENTRICS", RayQueryProperty::BARYCENTRICS},
+            {"FRONT-FACE", RayQueryProperty::FRONT_FACE},
+            {"OBJECT-RAY-DIRECTION", RayQueryProperty::OBJECT_RAY_DIRECTION},
+            {"OBJECT-RAY-ORIGIN", RayQueryProperty::OBJECT_RAY_ORIGIN},
+            {"OBJECT-TO-WORLD", RayQueryProperty::OBJECT_TO_WORLD},
+            {"WORLD-TO-OBJECT", RayQueryProperty::WORLD_TO_OBJECT},
+            {"AABB-OPAQUE", RayQueryProperty::AABB_OPAQUE},
+            {"RAY-TMIN", RayQueryProperty::RAY_TMIN},
+            {"RAY-FLAGS", RayQueryProperty::RAY_FLAGS},
+            {"WORLD-RAY-DIRECTION", RayQueryProperty::WORLD_RAY_DIRECTION},
+            {"WORLD-RAY-ORIGIN", RayQueryProperty::WORLD_RAY_ORIGIN},
+        };
+        const Token& prop = advance();
+        auto it = rayProperties.find(prop.lexeme);
+        if (it == rayProperties.end()) {
+            throw std::runtime_error("Unknown INQUIRE property '" + prop.lexeme + "' (line " + std::to_string(prop.line) + ", column " + std::to_string(prop.column) + ")");
+        }
+        node->queryType = InquireQueryType::RAY_QUERY;
+        node->rayProperty = it->second;
+        node->rayPropertyName = prop.lexeme;
     } else {
-        throw std::runtime_error("Expected SIZE or LEVELS after FOR in INQUIRE");
+        throw std::runtime_error("Expected SIZE, LEVELS, or a ray query property after FOR in INQUIRE");
+    }
+
+    if (node->queryType != InquireQueryType::RAY_QUERY && node->intersection != RayQueryIntersection::NONE) {
+        throw std::runtime_error("CANDIDATE and COMMITTED only apply to ray query INQUIRE (line " + std::to_string(peek().line) + ")");
     }
     
     if (match(TokenType::AT)) {
@@ -1141,6 +1224,111 @@ std::unique_ptr<StatementNode> Parser::parseInterpolateStatement() {
     consume(TokenType::GIVING, "Expected GIVING");
     node->destination = parseExpression();
     
+    return node;
+}
+
+std::unique_ptr<StatementNode> Parser::parseRayQueryStartStatement() {
+    consume(TokenType::START, "Expected START");
+    auto node = std::make_unique<RayQueryStartNode>();
+    node->queryName = consumeIdentifier("Expected ray query name after START").lexeme;
+    consume(TokenType::ON, "Expected ON after ray query name in START");
+    node->sceneName = consumeIdentifier("Expected acceleration structure name after ON").lexeme;
+    consume(TokenType::FROM, "Expected FROM [origin] in START");
+    node->origin = parseExpression();
+    consume(TokenType::TOWARDS, "Expected TOWARDS [direction] in START");
+    node->direction = parseExpression();
+    consume(TokenType::RANGE, "Expected RANGE [tmin] THRU [tmax] in START");
+    node->tMin = parseExpression();
+    consume(TokenType::THRU, "Expected THRU after RANGE minimum");
+    node->tMax = parseExpression();
+
+    static const std::map<std::string, uint32_t> rayFlagNames = {
+        {"OPAQUE", RayFlags::OPAQUE},
+        {"NO-OPAQUE", RayFlags::NO_OPAQUE},
+        {"TERMINATE-ON-FIRST-HIT", RayFlags::TERMINATE_ON_FIRST_HIT},
+        {"CULL-BACK-FACING", RayFlags::CULL_BACK_FACING},
+        {"CULL-FRONT-FACING", RayFlags::CULL_FRONT_FACING},
+        {"CULL-OPAQUE", RayFlags::CULL_OPAQUE},
+        {"CULL-NO-OPAQUE", RayFlags::CULL_NO_OPAQUE},
+        {"SKIP-TRIANGLES", RayFlags::SKIP_TRIANGLES},
+        {"SKIP-AABBS", RayFlags::SKIP_AABBS},
+    };
+
+    while (true) {
+        if (match(TokenType::WITH)) {
+            consume(TokenType::FLAGS, "Expected FLAGS after WITH in START");
+            if (!checkIdentifier() || !rayFlagNames.count(peek().lexeme)) {
+                throw std::runtime_error("Expected ray flag after WITH FLAGS, got '" + peek().lexeme + "' (line " + std::to_string(peek().line) + ", column " + std::to_string(peek().column) + ")");
+            }
+            while (checkIdentifier() && rayFlagNames.count(peek().lexeme)) {
+                const Token& flag = advance();
+                node->rayFlags |= rayFlagNames.at(flag.lexeme);
+                node->flagNames.push_back(flag.lexeme);
+            }
+        } else if (match(TokenType::CULL_MASK)) {
+            node->cullMask = parseExpression();
+        } else {
+            break;
+        }
+    }
+    return node;
+}
+
+std::unique_ptr<StatementNode> Parser::parseRayQueryReadStatement(const std::string& queryName) {
+    consume(TokenType::NEXT, "Expected NEXT");
+    match(TokenType::CANDIDATE); // READ query NEXT [CANDIDATE], like READ file NEXT [RECORD]
+    auto node = std::make_unique<RayQueryReadNode>();
+    node->queryName = queryName;
+
+    auto parseBranch = [&](std::vector<std::unique_ptr<StatementNode>>& branch) {
+        while (!isAtEnd() && !check(TokenType::NOT) && !check(TokenType::END_READ) && !check(TokenType::PERIOD) &&
+               !check(TokenType::DIVISION) && !check(TokenType::SECTION)) {
+            auto stmt = parseStatement();
+            if (stmt) branch.push_back(std::move(stmt));
+            else break;
+        }
+    };
+
+    if (match(TokenType::AT)) {
+        consume(TokenType::END, "Expected END after AT in READ ... NEXT");
+        parseBranch(node->atEnd);
+    }
+    if (match(TokenType::NOT)) {
+        consume(TokenType::AT, "Expected AT after NOT in READ ... NEXT");
+        consume(TokenType::END, "Expected END after NOT AT in READ ... NEXT");
+        parseBranch(node->notAtEnd);
+    }
+
+    if (match(TokenType::END_READ)) {
+        match(TokenType::PERIOD);
+    }
+    return node;
+}
+
+std::unique_ptr<StatementNode> Parser::parseRayQueryConfirmStatement() {
+    consume(TokenType::CONFIRM, "Expected CONFIRM");
+    auto node = std::make_unique<RayQueryConfirmNode>();
+    node->queryName = consumeIdentifier("Expected ray query name after CONFIRM").lexeme;
+    return node;
+}
+
+std::unique_ptr<StatementNode> Parser::parseRayQueryGenerateStatement() {
+    consume(TokenType::GENERATE, "Expected GENERATE");
+    auto node = std::make_unique<RayQueryGenerateNode>();
+    node->queryName = consumeIdentifier("Expected ray query name after GENERATE").lexeme;
+    consume(TokenType::AT, "Expected AT DISTANCE in GENERATE");
+    if (!checkContextual("DISTANCE")) {
+        throw std::runtime_error("Expected DISTANCE after AT in GENERATE (line " + std::to_string(peek().line) + ", column " + std::to_string(peek().column) + ")");
+    }
+    advance();
+    node->hitT = parseExpression();
+    return node;
+}
+
+std::unique_ptr<StatementNode> Parser::parseRayQueryTerminateStatement() {
+    consume(TokenType::TERMINATE, "Expected TERMINATE");
+    auto node = std::make_unique<RayQueryTerminateNode>();
+    node->queryName = consumeIdentifier("Expected ray query name after TERMINATE").lexeme;
     return node;
 }
 

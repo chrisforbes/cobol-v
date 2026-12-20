@@ -80,6 +80,10 @@ void SemanticAnalyzer::visitSelect(const SelectNode& select) {
     sym.resourceInfo.accessMode = select.accessMode;
     symbolTable[select.name] = sym;
 
+    if (select.organization == OrganizationType::ACCELERATION_STRUCTURE) {
+        requiredCapabilities.insert(spirv::CapabilityRayQueryKHR);
+    }
+
     if (select.organization >= OrganizationType::IMAGE_1D && 
         select.organization <= OrganizationType::STORAGE_CUBE_ARRAY) {
         // For now, assume Shader is enough
@@ -91,6 +95,9 @@ void SemanticAnalyzer::visitFileDescription(const FileDescriptionNode& fd) {
         error("FD for undeclared file: " + fd.name, 0, 0);
     }
     auto& sym = symbolTable[fd.name];
+    if (sym.resourceInfo.organization == OrganizationType::ACCELERATION_STRUCTURE) {
+        error("ACCELERATION-STRUCTURE file '" + fd.name + "' does not take an FD entry.", 0, 0);
+    }
     sym.resourceInfo.format = fd.format;
     sym.resourceInfo.coherent = fd.isCoherent;
     sym.resourceInfo.volatile_ = fd.isVolatile;
@@ -119,6 +126,18 @@ void SemanticAnalyzer::visitFileDescription(const FileDescriptionNode& fd) {
 void SemanticAnalyzer::visitDataItem(const DataItemNode& item) {
     if (currentSection == SectionType::LOCAL_STORAGE && item.initialValue) {
         throw std::runtime_error("Variables in LOCAL-STORAGE SECTION cannot have initial values: " + item.name);
+    }
+
+    if (item.dataType.baseType == BaseType::RAY_QUERY) {
+        if (currentSection != SectionType::WORKING_STORAGE) {
+            error("RAY-QUERY item '" + item.name + "' must be declared in the WORKING-STORAGE SECTION.", item.line, item.column);
+        }
+        if (item.initialValue) error("RAY-QUERY item '" + item.name + "' cannot have a VALUE clause.", item.line, item.column);
+        if (item.occursCount > 0) error("RAY-QUERY item '" + item.name + "' cannot have an OCCURS clause.", item.line, item.column);
+        if (item.isBuiltIn) error("RAY-QUERY item '" + item.name + "' cannot be a built-in.", item.line, item.column);
+        if (item.location != -1) error("RAY-QUERY item '" + item.name + "' cannot have a LOCATION.", item.line, item.column);
+        if (!item.children.empty()) error("RAY-QUERY item '" + item.name + "' cannot have subordinate items.", item.line, item.column);
+        requiredCapabilities.insert(spirv::CapabilityRayQueryKHR);
     }
 
     Symbol& sym = symbolTable[item.name];
@@ -205,6 +224,21 @@ void SemanticAnalyzer::visitStatement(const StatementNode& stmt) {
     else if (auto inquire = dynamic_cast<const InquireStatementNode*>(&stmt)) validateInquire(*inquire);
     else if (auto discard = dynamic_cast<const DiscardNode*>(&stmt)) validateDiscard(*discard);
     else if (auto interp = dynamic_cast<const InterpolateNode*>(&stmt)) validateInterpolate(*interp);
+    else if (auto start = dynamic_cast<const RayQueryStartNode*>(&stmt)) validateRayQueryStart(*start);
+    else if (auto rqRead = dynamic_cast<const RayQueryReadNode*>(&stmt)) {
+        requireRayQuery(rqRead->queryName, "READ ... NEXT");
+        for (const auto& s : rqRead->atEnd) visitStatement(*s);
+        for (const auto& s : rqRead->notAtEnd) visitStatement(*s);
+    }
+    else if (auto confirm = dynamic_cast<const RayQueryConfirmNode*>(&stmt)) requireRayQuery(confirm->queryName, "CONFIRM");
+    else if (auto terminate = dynamic_cast<const RayQueryTerminateNode*>(&stmt)) requireRayQuery(terminate->queryName, "TERMINATE");
+    else if (auto generate = dynamic_cast<const RayQueryGenerateNode*>(&stmt)) {
+        requireRayQuery(generate->queryName, "GENERATE");
+        DataType t = getExpressionType(*generate->hitT);
+        if (t.baseType != BaseType::FLOAT || t.vectorSize != 0 || t.matrixRows != 0) {
+            error("GENERATE ... AT DISTANCE requires a scalar float.", stmt.line, stmt.column);
+        }
+    }
     else if (auto comp = dynamic_cast<const ComputeNode*>(&stmt)) {
         DataType src = getExpressionType(*comp->expression);
         DataType dst = getExpressionType(*comp->destination);
@@ -235,6 +269,9 @@ void SemanticAnalyzer::validateRead(const ReadNode& read) {
         error("Read from undeclared resource: " + read.imageName, 0, 0); 
     }
     const auto& sym = getSymbol(read.imageName);
+    if (sym.type.baseType == BaseType::RAY_QUERY) {
+        error("READ of ray query '" + read.imageName + "' must use READ ... NEXT.", read.line, read.column);
+    }
     
     // Check Coordinates
     DataType coordType = getExpressionType(*read.coordinates);
@@ -521,6 +558,9 @@ bool SemanticAnalyzer::isBitwise(TokenType op) {
 DataType SemanticAnalyzer::getExpressionType(const ExpressionNode& expr) {
     if (auto ident = dynamic_cast<const IdentifierNode*>(&expr)) {
         const auto& sym = getSymbol(ident->name);
+        if (sym.type.baseType == BaseType::RAY_QUERY) {
+            error("Ray query '" + ident->name + "' cannot be used as a value; use START, READ ... NEXT, CONFIRM, GENERATE, TERMINATE or INQUIRE.", 0, 0);
+        }
         if (ident->subscript) {
             if (sym.occursCount == 0) {
                 error("Cannot subscript non-array variable: " + ident->name, 0, 0);
@@ -754,7 +794,15 @@ int SemanticAnalyzer::getExpectedGradientSize(OrganizationType org) {
 }
 
 void SemanticAnalyzer::validateInquire(const InquireStatementNode& inquire) {
+    if (inquire.queryType == InquireQueryType::RAY_QUERY) {
+        validateRayQueryInquire(inquire);
+        return;
+    }
+
     const auto& sym = getSymbol(inquire.resourceName);
+    if (sym.type.baseType == BaseType::RAY_QUERY) {
+        error("INQUIRE ... FOR SIZE/LEVELS is not valid on ray query '" + inquire.resourceName + "'.", inquire.line, inquire.column);
+    }
     
     if (inquire.lod) {
         visitNode(*inquire.lod);
@@ -837,6 +885,151 @@ void SemanticAnalyzer::validateInterpolate(const InterpolateNode& interp) {
     DataType destType = getExpressionType(*interp.destination);
     if (!areTypesCompatible(sym.type, destType)) {
         error("Type mismatch in INTERPOLATE. Interpolant type does not match destination.", 0, 0);
+    }
+}
+
+const Symbol& SemanticAnalyzer::requireRayQuery(const std::string& name, const std::string& statement) {
+    const auto& sym = getSymbol(name);
+    if (sym.type.baseType != BaseType::RAY_QUERY) {
+        error(statement + " requires a RAY-QUERY item, but '" + name + "' is not one.", 0, 0);
+    }
+    return sym;
+}
+
+void SemanticAnalyzer::validateRayQueryStart(const RayQueryStartNode& start) {
+    requireRayQuery(start.queryName, "START");
+
+    const auto& scene = getSymbol(start.sceneName);
+    if (!scene.isResource || scene.resourceInfo.organization != OrganizationType::ACCELERATION_STRUCTURE) {
+        error("START ... ON requires an ACCELERATION-STRUCTURE file, but '" + start.sceneName + "' is not one.", start.line, start.column);
+    }
+
+    auto requireVec3 = [&](const ExpressionNode& e, const std::string& what) {
+        DataType t = getExpressionType(e);
+        if (t.baseType != BaseType::FLOAT || t.vectorSize != 3 || t.matrixRows != 0) {
+            error("START ray " + what + " must be a PIC V(3).", start.line, start.column);
+        }
+    };
+    auto requireFloat = [&](const ExpressionNode& e, const std::string& what) {
+        DataType t = getExpressionType(e);
+        if (t.baseType != BaseType::FLOAT || t.vectorSize != 0 || t.matrixRows != 0) {
+            error("START ray " + what + " must be a scalar float.", start.line, start.column);
+        }
+    };
+    requireVec3(*start.origin, "origin (FROM)");
+    requireVec3(*start.direction, "direction (TOWARDS)");
+    requireFloat(*start.tMin, "RANGE minimum");
+    requireFloat(*start.tMax, "RANGE maximum (THRU)");
+
+    if (start.cullMask) {
+        DataType t = getExpressionType(*start.cullMask);
+        if ((t.baseType != BaseType::INT && t.baseType != BaseType::UINT) || t.vectorSize != 0) {
+            error("CULL-MASK must be a scalar integer.", start.line, start.column);
+        }
+    }
+
+    // Vulkan forbids these flag combinations.
+    uint32_t f = start.rayFlags;
+    auto count = [&](std::initializer_list<uint32_t> bits) {
+        int n = 0;
+        for (uint32_t b : bits) if (f & b) ++n;
+        return n;
+    };
+    if (count({RayFlags::OPAQUE, RayFlags::NO_OPAQUE, RayFlags::CULL_OPAQUE, RayFlags::CULL_NO_OPAQUE}) > 1) {
+        error("At most one of OPAQUE, NO-OPAQUE, CULL-OPAQUE and CULL-NO-OPAQUE may be given.", start.line, start.column);
+    }
+    if (count({RayFlags::CULL_BACK_FACING, RayFlags::CULL_FRONT_FACING}) > 1) {
+        error("CULL-BACK-FACING and CULL-FRONT-FACING cannot be combined.", start.line, start.column);
+    }
+    if (count({RayFlags::SKIP_TRIANGLES, RayFlags::SKIP_AABBS}) > 1) {
+        error("SKIP-TRIANGLES and SKIP-AABBS cannot be combined.", start.line, start.column);
+    }
+    if ((f & RayFlags::SKIP_TRIANGLES) && (f & (RayFlags::CULL_BACK_FACING | RayFlags::CULL_FRONT_FACING))) {
+        error("SKIP-TRIANGLES cannot be combined with CULL-BACK-FACING or CULL-FRONT-FACING.", start.line, start.column);
+    }
+    if (f & (RayFlags::SKIP_TRIANGLES | RayFlags::SKIP_AABBS)) {
+        requiredCapabilities.insert(spirv::CapabilityRayTraversalPrimitiveCullingKHR);
+    }
+}
+
+void SemanticAnalyzer::validateRayQueryInquire(const InquireStatementNode& inquire) {
+    requireRayQuery(inquire.resourceName, "INQUIRE FOR " + inquire.rayPropertyName);
+    if (inquire.lod) {
+        error("AT LOD is not valid for ray query INQUIRE.", inquire.line, inquire.column);
+    }
+
+    const std::string& prop = inquire.rayPropertyName;
+    bool perRay = false;
+    bool candidateOnly = false;
+    switch (inquire.rayProperty) {
+        case RayQueryProperty::RAY_TMIN:
+        case RayQueryProperty::RAY_FLAGS:
+        case RayQueryProperty::WORLD_RAY_DIRECTION:
+        case RayQueryProperty::WORLD_RAY_ORIGIN:
+            perRay = true;
+            break;
+        case RayQueryProperty::AABB_OPAQUE:
+            candidateOnly = true;
+            break;
+        default:
+            break;
+    }
+    if (perRay && inquire.intersection != RayQueryIntersection::NONE) {
+        error("INQUIRE FOR " + prop + " describes the ray and does not take CANDIDATE or COMMITTED.", inquire.line, inquire.column);
+    }
+    if (candidateOnly && inquire.intersection != RayQueryIntersection::CANDIDATE) {
+        error("INQUIRE FOR " + prop + " requires CANDIDATE.", inquire.line, inquire.column);
+    }
+    if (!perRay && !candidateOnly && inquire.intersection == RayQueryIntersection::NONE) {
+        error("INQUIRE FOR " + prop + " requires CANDIDATE or COMMITTED.", inquire.line, inquire.column);
+    }
+
+    DataType t = getExpressionType(*inquire.destination);
+    bool isScalar = t.vectorSize == 0 && t.matrixRows == 0;
+    bool ok = false;
+    std::string expected;
+    switch (inquire.rayProperty) {
+        case RayQueryProperty::TYPE:
+        case RayQueryProperty::INSTANCE_CUSTOM_INDEX:
+        case RayQueryProperty::INSTANCE_ID:
+        case RayQueryProperty::INSTANCE_SBT_OFFSET:
+        case RayQueryProperty::GEOMETRY_INDEX:
+        case RayQueryProperty::PRIMITIVE_INDEX:
+        case RayQueryProperty::RAY_FLAGS:
+            ok = isScalar && (t.baseType == BaseType::INT || t.baseType == BaseType::UINT);
+            expected = "a scalar integer (PIC I or PIC U)";
+            break;
+        case RayQueryProperty::DISTANCE:
+        case RayQueryProperty::RAY_TMIN:
+            ok = isScalar && t.baseType == BaseType::FLOAT;
+            expected = "a scalar float";
+            break;
+        case RayQueryProperty::FRONT_FACE:
+        case RayQueryProperty::AABB_OPAQUE:
+            ok = isScalar && t.baseType == BaseType::BOOL;
+            expected = "a PIC B";
+            break;
+        case RayQueryProperty::BARYCENTRICS:
+            ok = t.baseType == BaseType::FLOAT && t.vectorSize == 2 && t.matrixRows == 0;
+            expected = "a PIC V(2)";
+            break;
+        case RayQueryProperty::OBJECT_RAY_DIRECTION:
+        case RayQueryProperty::OBJECT_RAY_ORIGIN:
+        case RayQueryProperty::WORLD_RAY_DIRECTION:
+        case RayQueryProperty::WORLD_RAY_ORIGIN:
+            ok = t.baseType == BaseType::FLOAT && t.vectorSize == 3 && t.matrixRows == 0;
+            expected = "a PIC V(3)";
+            break;
+        case RayQueryProperty::OBJECT_TO_WORLD:
+        case RayQueryProperty::WORLD_TO_OBJECT:
+            ok = t.baseType == BaseType::FLOAT && t.matrixRows == 3 && t.matrixCols == 4;
+            expected = "a PIC M(3,4)";
+            break;
+        case RayQueryProperty::NONE:
+            break;
+    }
+    if (!ok) {
+        error("INQUIRE FOR " + prop + " requires " + expected + " GIVING target.", inquire.line, inquire.column);
     }
 }
 

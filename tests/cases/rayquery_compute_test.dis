@@ -1,0 +1,124 @@
+; SPIR-V
+; Version: 1.4
+; Generator: Khronos; 0
+; Bound: 78
+; Schema: 0
+               OpCapability Shader
+               OpCapability RayQueryKHR
+               OpExtension "SPV_KHR_ray_query"
+          %2 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %1 "MAIN" %3 %10 %14 %18 %22 %25 %26 %29 %31 %4
+               OpExecutionMode %1 LocalSize 8 8 1
+               OpDecorate %3 DescriptorSet 0
+               OpDecorate %3 Binding 0
+               OpDecorate %4 DescriptorSet 0
+               OpDecorate %4 Binding 1
+               OpDecorate %_struct_33 Block
+               OpMemberDecorate %_struct_33 0 Offset 0
+               OpMemberDecorate %_struct_33 1 Offset 4
+          %5 = OpTypeAccelerationStructureKHR
+%_ptr_UniformConstant_5 = OpTypePointer UniformConstant %5
+          %3 = OpVariable %_ptr_UniformConstant_5 UniformConstant
+       %void = OpTypeVoid
+          %8 = OpTypeFunction %void
+          %9 = OpTypeRayQueryKHR
+%_ptr_Private_9 = OpTypePointer Private %9
+         %10 = OpVariable %_ptr_Private_9 Private
+      %float = OpTypeFloat 32
+    %v3float = OpTypeVector %float 3
+%_ptr_Private_v3float = OpTypePointer Private %v3float
+    %float_0 = OpConstant %float 0
+         %17 = OpConstantComposite %v3float %float_0 %float_0 %float_0
+         %14 = OpVariable %_ptr_Private_v3float Private %17
+    %float_1 = OpConstant %float 1
+         %20 = OpConstantComposite %v3float %float_0 %float_0 %float_1
+         %18 = OpVariable %_ptr_Private_v3float Private %20
+       %uint = OpTypeInt 32 0
+%_ptr_Private_uint = OpTypePointer Private %uint
+     %uint_0 = OpConstant %uint 0
+         %22 = OpVariable %_ptr_Private_uint Private %uint_0
+         %25 = OpVariable %_ptr_Private_uint Private
+%_ptr_Private_float = OpTypePointer Private %float
+  %float_2_5 = OpConstant %float 2.5
+         %26 = OpVariable %_ptr_Private_float Private %float_2_5
+         %29 = OpVariable %_ptr_Private_float Private
+        %int = OpTypeInt 32 1
+%_ptr_Private_int = OpTypePointer Private %int
+         %31 = OpVariable %_ptr_Private_int Private
+ %_struct_33 = OpTypeStruct %float %int
+%_ptr_StorageBuffer__struct_33 = OpTypePointer StorageBuffer %_struct_33
+          %4 = OpVariable %_ptr_StorageBuffer__struct_33 StorageBuffer
+    %uint_16 = OpConstant %uint 16
+   %uint_255 = OpConstant %uint 255
+%float_0_00100000005 = OpConstant %float 0.00100000005
+ %float_1000 = OpConstant %float 1000
+       %bool = OpTypeBool
+     %uint_1 = OpConstant %uint 1
+      %int_0 = OpConstant %int 0
+%_ptr_StorageBuffer_float = OpTypePointer StorageBuffer %float
+      %int_1 = OpConstant %int 1
+%_ptr_StorageBuffer_int = OpTypePointer StorageBuffer %int
+          %1 = OpFunction %void None %8
+         %35 = OpLabel
+         %36 = OpLoad %5 %3
+         %39 = OpLoad %v3float %14
+         %41 = OpLoad %v3float %18
+               OpRayQueryInitializeKHR %10 %36 %uint_16 %uint_255 %39 %float_0_00100000005 %41 %float_1000
+               OpBranch %43
+         %43 = OpLabel
+               OpLoopMerge %47 %46 None
+               OpBranch %44
+         %44 = OpLabel
+         %49 = OpLoad %uint %22
+         %51 = OpIEqual %bool %49 %uint_1
+               OpBranchConditional %51 %47 %45
+         %45 = OpLabel
+         %52 = OpRayQueryProceedKHR %bool %10
+               OpSelectionMerge %55 None
+               OpBranchConditional %52 %53 %54
+         %53 = OpLabel
+         %56 = OpRayQueryGetIntersectionTypeKHR %uint %10 %uint_0
+               OpStore %25 %56
+         %57 = OpLoad %uint %25
+         %58 = OpIEqual %bool %57 %uint_0
+               OpSelectionMerge %61 None
+               OpBranchConditional %58 %59 %60
+         %59 = OpLabel
+               OpRayQueryConfirmIntersectionKHR %10
+               OpBranch %61
+         %60 = OpLabel
+         %62 = OpLoad %float %26
+               OpRayQueryGenerateIntersectionKHR %10 %62
+               OpBranch %61
+         %61 = OpLabel
+               OpBranch %55
+         %54 = OpLabel
+               OpStore %22 %uint_1
+               OpBranch %55
+         %55 = OpLabel
+               OpBranch %46
+         %46 = OpLabel
+               OpBranch %43
+         %47 = OpLabel
+         %63 = OpRayQueryGetIntersectionTypeKHR %uint %10 %uint_1
+               OpStore %25 %63
+         %64 = OpLoad %uint %25
+         %65 = OpINotEqual %bool %64 %uint_0
+               OpSelectionMerge %67 None
+               OpBranchConditional %65 %66 %67
+         %66 = OpLabel
+         %68 = OpRayQueryGetIntersectionTKHR %float %10 %uint_1
+               OpStore %29 %68
+         %69 = OpRayQueryGetIntersectionPrimitiveIndexKHR %int %10 %uint_1
+               OpStore %31 %69
+         %70 = OpLoad %float %29
+         %73 = OpAccessChain %_ptr_StorageBuffer_float %4 %int_0
+               OpStore %73 %70
+         %74 = OpLoad %int %31
+         %77 = OpAccessChain %_ptr_StorageBuffer_int %4 %int_1
+               OpStore %77 %74
+               OpBranch %67
+         %67 = OpLabel
+               OpReturn
+               OpFunctionEnd

@@ -54,6 +54,12 @@ private:
     
     std::vector<uint32_t>* currentStream = nullptr;
     std::vector<uint32_t> entryPointInterfaces;
+    std::vector<uint32_t> globalVariableIds; // Every module-scope OpVariable, in declaration order
+
+    // SPIR-V 1.4 is required by ray query (VK_KHR_ray_query depends on VK_KHR_spirv_1_4).
+    // It changes the entry point interface rules and retires BufferBlock.
+    bool spirv14 = false;
+    uint32_t accelStructTypeId = 0;
 
     uint32_t allocateId();
     void emitOp(spirv::Op op, const std::vector<uint32_t>& operands = {});
@@ -62,6 +68,7 @@ private:
     void emitLine(int line, int col);
     void emitOpName(uint32_t id, const std::string& name);
     void emitOpMemberName(uint32_t structTypeId, uint32_t memberIndex, const std::string& memberName);
+    void emitExtension(const std::string& name);
     
     uint32_t voidTypeId = 0;
     uint32_t voidFuncTypeId = 0;
@@ -147,6 +154,12 @@ private:
     void emitSyncStatement(const SyncStatementNode* sync);
     void emitInquireStatement(const InquireStatementNode* inquire);
     void emitInterpolate(const InterpolateNode* interp);
+    void emitRayQueryStart(const RayQueryStartNode* start);
+    void emitRayQueryRead(const RayQueryReadNode* read);
+    void emitRayQueryInquire(const InquireStatementNode* inquire);
+
+    // Emits a branch body, then a branch to mergeLabel unless the body already ended the block.
+    void emitBranchBody(const std::vector<std::unique_ptr<StatementNode>>& body, uint32_t mergeLabel);
 
     void emitCapabilities();
     void emitMemoryModel();

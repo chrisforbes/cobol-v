@@ -70,6 +70,9 @@ private:
     void validateInquire(const InquireStatementNode& inquire);
     void validateDiscard(const DiscardNode& discard);
     void validateInterpolate(const InterpolateNode& interpolate);
+    void validateRayQueryStart(const RayQueryStartNode& start);
+    void validateRayQueryInquire(const InquireStatementNode& inquire);
+    const Symbol& requireRayQuery(const std::string& name, const std::string& statement);
 
 
     

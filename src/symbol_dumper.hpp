@@ -54,6 +54,7 @@ private:
             case BaseType::INT: s = "INT"; break;
             case BaseType::UINT: s = "UINT"; break;
             case BaseType::BOOL: s = "BOOL"; break;
+            case BaseType::RAY_QUERY: s = "RAY-QUERY"; break;
             default: s = "UNKNOWN"; break;
         }
         if (dt.vectorSize > 0) s += "V" + std::to_string(dt.vectorSize);
@@ -115,6 +116,7 @@ private:
             case OrganizationType::ACCESS_PUSH: return "PUSH";
             case OrganizationType::ACCESS_UNIFORM: return "UNIFORM";
             case OrganizationType::ACCESS_STORAGE: return "STORAGE";
+            case OrganizationType::ACCELERATION_STRUCTURE: return "ACCEL";
             case OrganizationType::UNKNOWN: return "UNK";
             default: return "ORG(" + std::to_string((int)org) + ")";
         }

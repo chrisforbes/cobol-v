@@ -1,0 +1,51 @@
+; SPIR-V
+; Version: 1.4
+; Generator: Khronos; 0
+; Bound: 34
+; Schema: 0
+               OpCapability Shader
+               OpCapability RayQueryKHR
+               OpCapability RayTraversalPrimitiveCullingKHR
+               OpExtension "SPV_KHR_ray_query"
+          %2 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %1 "MAIN" %3 %9 %13 %17
+               OpExecutionMode %1 LocalSize 1 1 1
+               OpDecorate %3 DescriptorSet 0
+               OpDecorate %3 Binding 0
+          %4 = OpTypeAccelerationStructureKHR
+%_ptr_UniformConstant_4 = OpTypePointer UniformConstant %4
+          %3 = OpVariable %_ptr_UniformConstant_4 UniformConstant
+       %void = OpTypeVoid
+          %7 = OpTypeFunction %void
+          %8 = OpTypeRayQueryKHR
+%_ptr_Private_8 = OpTypePointer Private %8
+          %9 = OpVariable %_ptr_Private_8 Private
+      %float = OpTypeFloat 32
+    %v3float = OpTypeVector %float 3
+%_ptr_Private_v3float = OpTypePointer Private %v3float
+    %float_0 = OpConstant %float 0
+         %16 = OpConstantComposite %v3float %float_0 %float_0 %float_0
+         %13 = OpVariable %_ptr_Private_v3float Private %16
+    %float_1 = OpConstant %float 1
+         %19 = OpConstantComposite %v3float %float_1 %float_0 %float_0
+         %17 = OpVariable %_ptr_Private_v3float Private %19
+       %uint = OpTypeInt 32 0
+   %uint_576 = OpConstant %uint 576
+   %uint_255 = OpConstant %uint 255
+       %bool = OpTypeBool
+   %uint_256 = OpConstant %uint 256
+          %1 = OpFunction %void None %7
+         %20 = OpLabel
+         %22 = OpLoad %4 %3
+         %25 = OpLoad %v3float %13
+         %26 = OpLoad %v3float %17
+               OpRayQueryInitializeKHR %9 %22 %uint_576 %uint_255 %25 %float_0 %26 %float_1
+         %28 = OpRayQueryProceedKHR %bool %9
+         %29 = OpLoad %4 %3
+         %31 = OpLoad %v3float %13
+         %32 = OpLoad %v3float %17
+               OpRayQueryInitializeKHR %9 %29 %uint_256 %uint_255 %31 %float_0 %32 %float_1
+         %33 = OpRayQueryProceedKHR %bool %9
+               OpReturn
+               OpFunctionEnd

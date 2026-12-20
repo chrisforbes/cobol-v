@@ -161,10 +161,13 @@ std::vector<uint32_t> Emitter::emit(const ProgramNode& program, const std::set<s
     typeStream.clear();
     bodyStream.clear();
     entryPointInterfaces.clear();
+    globalVariableIds.clear();
+    accelStructTypeId = 0;
 
     currentStream = &capabilityStream;
     currentCapabilities = capabilities;
     shaderStage = program.shaderStage;
+    spirv14 = currentCapabilities.count(spirv::CapabilityRayQueryKHR) > 0;
     
     std::map<std::string, FDMeta> fdMetas;
 
@@ -236,13 +239,16 @@ std::vector<uint32_t> Emitter::emit(const ProgramNode& program, const std::set<s
 
     emitAnnotationsWithAccess(program);
     emitInputOutputWithAdvancedTypes(program, fdMetas);
-    emitEntryPoints(program);
-    emitExecutionModes(program);
     emitTypesAndConstants(program);
 
     currentStream = &bodyStream;
     emitFunctions(program);
     currentStream = &capabilityStream; // Just in case
+
+    // Entry points go to their own stream, so emitting them last does not change the
+    // module layout; it lets the interface list see every global variable.
+    emitEntryPoints(program);
+    emitExecutionModes(program);
 
     // Capture capabilities and other headers
     emitCapabilities();
@@ -252,7 +258,8 @@ std::vector<uint32_t> Emitter::emit(const ProgramNode& program, const std::set<s
     std::vector<uint32_t> finalSpirv;
     finalSpirv.push_back(spv::MagicNumber);
     uint32_t spirvVersion = 0x00010000; // Default to SPIR-V 1.0
-    for (auto cap : currentCapabilities) {
+    if (spirv14) spirvVersion = 0x00010400; // Ray query
+    else for (auto cap : currentCapabilities) {
         if (cap == spirv::CapabilityGroupNonUniform || cap == spirv::CapabilityGroupNonUniformBallot ||
             cap == spirv::CapabilityGroupNonUniformVote || cap == spirv::CapabilityGroupNonUniformArithmetic ||
             cap == spirv::CapabilityGroupNonUniformClustered || cap == spirv::CapabilityGroupNonUniformShuffle ||
@@ -324,6 +331,8 @@ void Emitter::emitOp(spirv::Op op, const std::vector<uint32_t>& operands) {
         case spirv::OpTypeSampledImage:
         case spirv::OpTypeSampler:
         case spirv::OpTypeStruct:
+        case spirv::OpTypeAccelerationStructureKHR:
+        case spirv::OpTypeRayQueryKHR:
         case spirv::OpTypePointer:
         case spirv::OpTypeFunction:
         case spirv::OpConstant:
@@ -338,6 +347,7 @@ void Emitter::emitOp(spirv::Op op, const std::vector<uint32_t>& operands) {
                 target = &bodyStream;
             } else {
                 target = &typeStream;
+                if (operands.size() >= 2) globalVariableIds.push_back(operands[1]);
             }
             break;
         case spirv::OpExtInst:
@@ -416,10 +426,24 @@ void Emitter::emitOpMemberName(uint32_t structTypeId, uint32_t memberIndex, cons
     }
 }
 
+void Emitter::emitExtension(const std::string& name) {
+    std::vector<uint32_t> operands;
+    size_t len = name.length() + 1;
+    for (size_t i = 0; i < len; i += 4) {
+        uint32_t word = 0;
+        std::memcpy(&word, name.c_str() + i, std::min((size_t)4, len - i));
+        operands.push_back(word);
+    }
+    emitOp(spirv::OpExtension, operands);
+}
+
 void Emitter::emitCapabilities() {
     emitOp(spirv::OpCapability, {(uint32_t)spirv::CapabilityShader});
     for (auto cap : currentCapabilities) {
         emitOp(spirv::OpCapability, {(uint32_t)cap});
+    }
+    if (currentCapabilities.count(spirv::CapabilityRayQueryKHR)) {
+        emitExtension("SPV_KHR_ray_query");
     }
     if (usesImageAtomics) {
         // No special capability needed for OpImageTexelPointer on standard images?
@@ -453,6 +477,13 @@ void Emitter::emitEntryPoints(const ProgramNode& program) {
     // Add interfaces (SPIR-V 1.0 requires Input/Output variables)
     for (uint32_t id : entryPointInterfaces) {
         operands.push_back(id);
+    }
+    // SPIR-V 1.4+ requires every global variable the entry point uses.
+    if (spirv14) {
+        std::set<uint32_t> listed(entryPointInterfaces.begin(), entryPointInterfaces.end());
+        for (uint32_t id : globalVariableIds) {
+            if (listed.insert(id).second) operands.push_back(id);
+        }
     }
     
     emitOp(spirv::OpEntryPoint, operands);
@@ -523,7 +554,7 @@ void Emitter::emitAnnotationsWithAccess(const ProgramNode& program) {
     }
 
     // 2. IO Resources (SELECT)
-    std::regex ioRegex("GPU-(IMAGE|SAMPLER|BUFFER|TEXTURE)-(\\d+)-(\\d+)");
+    std::regex ioRegex("GPU-(IMAGE|SAMPLER|BUFFER|TEXTURE|SCENE)-(\\d+)-(\\d+)");
     for (const auto& div : program.divisions) {
         if (div->divisionType == TokenType::INPUT_OUTPUT) {
             for (const auto& section : div->sections) {
@@ -569,6 +600,15 @@ void Emitter::emitInputOutputWithAdvancedTypes(const ProgramNode& program, const
                             }
                             uint32_t ptrTypeId = getOrCreatePointerType(samplerTypeId, spirv::StorageClassUniformConstant);
                             variableTypeIds[sel->name] = samplerTypeId;
+                            emitOp(spirv::OpVariable, {ptrTypeId, varId, (uint32_t)spirv::StorageClassUniformConstant});
+                        } else if (sel->organization == OrganizationType::ACCELERATION_STRUCTURE) {
+                            uint32_t varId = lookupVariableId(sel->name);
+                            if (accelStructTypeId == 0) {
+                                accelStructTypeId = allocateId();
+                                emitOp(spirv::OpTypeAccelerationStructureKHR, {accelStructTypeId});
+                            }
+                            uint32_t ptrTypeId = getOrCreatePointerType(accelStructTypeId, spirv::StorageClassUniformConstant);
+                            variableTypeIds[sel->name] = accelStructTypeId;
                             emitOp(spirv::OpVariable, {ptrTypeId, varId, (uint32_t)spirv::StorageClassUniformConstant});
                         } else if (sel->organization == OrganizationType::ACCESS_PUSH) {
                             pushConstantSelectName = sel->name;
@@ -929,7 +969,10 @@ void Emitter::emitTypesAndConstants(const ProgramNode& program) {
 
     if (!pushConstantSelectName.empty()) emitBlock(pushConstantSelectName, spirv::StorageClassPushConstant, spirv::DecorationBlock);
     for (const auto& name : uniformSelectNames) emitBlock(name, spirv::StorageClassUniform, spirv::DecorationBlock);
-    for (const auto& name : storageSelectNames) emitBlock(name, spirv::StorageClassUniform, spirv::DecorationBufferBlock);
+    for (const auto& name : storageSelectNames) {
+        if (spirv14) emitBlock(name, spirv::StorageClassStorageBuffer, spirv::DecorationBlock);
+        else emitBlock(name, spirv::StorageClassUniform, spirv::DecorationBufferBlock);
+    }
 
     if (debugInfo && fileStringId != 0 && debugSetId != 0) {
         auto oldStream = currentStream;
@@ -1082,6 +1125,7 @@ uint32_t Emitter::getOrCreateBaseType(BaseType type) {
         case BaseType::INT: emitOp(spirv::OpTypeInt, {id, 32, 1}); break;
         case BaseType::UINT: emitOp(spirv::OpTypeInt, {id, 32, 0}); break;
         case BaseType::BOOL: emitOp(spirv::OpTypeBool, {id}); break;
+        case BaseType::RAY_QUERY: emitOp(spirv::OpTypeRayQueryKHR, {id}); break;
         default: break;
     }
     typeToDataType[id] = {type, 0, 0, 0};
@@ -1147,7 +1191,7 @@ uint32_t Emitter::getOrCreateDebugType(uint32_t typeId) {
         return typeId;
     }
     
-    if (typeToDataType.count(typeId)) {
+    if (typeToDataType.count(typeId) && typeToDataType.at(typeId).baseType != BaseType::RAY_QUERY) {
         const auto& dt = typeToDataType.at(typeId);
         
         if (dt.vectorSize > 0) {
@@ -1275,6 +1319,9 @@ void Emitter::scanForLoops(const ProgramNode& program) {
                         } else if (auto ifStmt = dynamic_cast<const IfStatementNode*>(stmt)) {
                             scanStatements(ifStmt->thenBranch);
                             scanStatements(ifStmt->elseBranch);
+                        } else if (auto rqRead = dynamic_cast<const RayQueryReadNode*>(stmt)) {
+                            scanStatements(rqRead->atEnd);
+                            scanStatements(rqRead->notAtEnd);
                         }
                     }
                 }
@@ -1291,6 +1338,9 @@ void Emitter::scanStatements(const std::vector<std::unique_ptr<StatementNode>>& 
         } else if (auto ifStmt = dynamic_cast<const IfStatementNode*>(stmt.get())) {
             scanStatements(ifStmt->thenBranch);
             scanStatements(ifStmt->elseBranch);
+        } else if (auto rqRead = dynamic_cast<const RayQueryReadNode*>(stmt.get())) {
+            scanStatements(rqRead->atEnd);
+            scanStatements(rqRead->notAtEnd);
         } else if (auto atomic = dynamic_cast<const AtomicOpNode*>(stmt.get())) {
             usesImageAtomics = true;
         }
@@ -1365,6 +1415,18 @@ void Emitter::emitStatement(const StatementNode& stmt) {
     else if (auto inquire = dynamic_cast<const InquireStatementNode*>(&stmt)) emitInquireStatement(inquire);
     else if (auto discard = dynamic_cast<const DiscardNode*>(&stmt)) emitOp(spirv::OpKill, {});
     else if (auto interp = dynamic_cast<const InterpolateNode*>(&stmt)) emitInterpolate(interp);
+    else if (auto start = dynamic_cast<const RayQueryStartNode*>(&stmt)) emitRayQueryStart(start);
+    else if (auto rqRead = dynamic_cast<const RayQueryReadNode*>(&stmt)) emitRayQueryRead(rqRead);
+    else if (auto confirm = dynamic_cast<const RayQueryConfirmNode*>(&stmt)) {
+        emitOp(spirv::OpRayQueryConfirmIntersectionKHR, {lookupVariableId(confirm->queryName)});
+    }
+    else if (auto generate = dynamic_cast<const RayQueryGenerateNode*>(&stmt)) {
+        uint32_t hitTId = emitExpression(*generate->hitT, getOrCreateBaseType(BaseType::FLOAT));
+        emitOp(spirv::OpRayQueryGenerateIntersectionKHR, {lookupVariableId(generate->queryName), hitTId});
+    }
+    else if (auto terminate = dynamic_cast<const RayQueryTerminateNode*>(&stmt)) {
+        emitOp(spirv::OpRayQueryTerminateKHR, {lookupVariableId(terminate->queryName)});
+    }
 
 }
 
@@ -1382,28 +1444,118 @@ void Emitter::emitIfStatement(const IfStatementNode& node) {
     }
 
     emitOp(spirv::OpLabel, {thenLabel});
-    for (const auto& stmt : node.thenBranch) {
-        emitStatement(*stmt);
-    }
-    if (node.thenBranch.empty() || 
-        (!dynamic_cast<const GoBackNode*>(node.thenBranch.back().get()) && 
-         !dynamic_cast<const DiscardNode*>(node.thenBranch.back().get()))) {
-        emitOp(spirv::OpBranch, {mergeLabel});
-    }
+    emitBranchBody(node.thenBranch, mergeLabel);
 
     if (elseLabel) {
         emitOp(spirv::OpLabel, {elseLabel});
-        for (const auto& stmt : node.elseBranch) {
-            emitStatement(*stmt);
-        }
-        if (node.elseBranch.empty() || 
-            (!dynamic_cast<const GoBackNode*>(node.elseBranch.back().get()) && 
-             !dynamic_cast<const DiscardNode*>(node.elseBranch.back().get()))) {
-            emitOp(spirv::OpBranch, {mergeLabel});
-        }
+        emitBranchBody(node.elseBranch, mergeLabel);
     }
 
     emitOp(spirv::OpLabel, {mergeLabel});
+}
+
+void Emitter::emitBranchBody(const std::vector<std::unique_ptr<StatementNode>>& body, uint32_t mergeLabel) {
+    for (const auto& stmt : body) {
+        emitStatement(*stmt);
+    }
+    if (body.empty() ||
+        (!dynamic_cast<const GoBackNode*>(body.back().get()) &&
+         !dynamic_cast<const DiscardNode*>(body.back().get()))) {
+        emitOp(spirv::OpBranch, {mergeLabel});
+    }
+}
+
+void Emitter::emitRayQueryStart(const RayQueryStartNode* start) {
+    uint32_t queryPtr = lookupVariableId(start->queryName);
+    uint32_t sceneVarId = lookupVariableId(start->sceneName);
+    uint32_t sceneTypeId = lookupVariableTypeId(start->sceneName);
+
+    uint32_t floatType = getOrCreateBaseType(BaseType::FLOAT);
+    uint32_t uintType = getOrCreateBaseType(BaseType::UINT);
+    uint32_t vec3Type = getOrCreateType({BaseType::FLOAT, 3, 0, 0});
+
+    uint32_t sceneId = allocateId();
+    emitOp(spirv::OpLoad, {sceneTypeId, sceneId, sceneVarId});
+
+    uint32_t flagsId = getOrCreateConstant((int)start->rayFlags, uintType);
+    uint32_t cullMaskId = start->cullMask ? emitExpression(*start->cullMask, uintType)
+                                          : getOrCreateConstant(0xFF, uintType);
+    uint32_t originId = emitExpression(*start->origin, vec3Type);
+    uint32_t tMinId = emitExpression(*start->tMin, floatType);
+    uint32_t directionId = emitExpression(*start->direction, vec3Type);
+    uint32_t tMaxId = emitExpression(*start->tMax, floatType);
+
+    emitOp(spirv::OpRayQueryInitializeKHR, {queryPtr, sceneId, flagsId, cullMaskId, originId, tMinId, directionId, tMaxId});
+}
+
+void Emitter::emitRayQueryRead(const RayQueryReadNode* read) {
+    uint32_t queryPtr = lookupVariableId(read->queryName);
+    uint32_t boolType = getOrCreateBaseType(BaseType::BOOL);
+    uint32_t proceedId = allocateId();
+    emitOp(spirv::OpRayQueryProceedKHR, {boolType, proceedId, queryPtr});
+
+    if (read->atEnd.empty() && read->notAtEnd.empty()) return;
+
+    // Proceed returns true while there are candidates (NOT AT END), false at the end.
+    uint32_t notAtEndLabel = read->notAtEnd.empty() ? 0 : allocateId();
+    uint32_t atEndLabel = read->atEnd.empty() ? 0 : allocateId();
+    uint32_t mergeLabel = allocateId();
+
+    emitOp(spirv::OpSelectionMerge, {mergeLabel, 0});
+    emitOp(spirv::OpBranchConditional, {proceedId,
+                                        notAtEndLabel ? notAtEndLabel : mergeLabel,
+                                        atEndLabel ? atEndLabel : mergeLabel});
+
+    if (notAtEndLabel) {
+        emitOp(spirv::OpLabel, {notAtEndLabel});
+        emitBranchBody(read->notAtEnd, mergeLabel);
+    }
+    if (atEndLabel) {
+        emitOp(spirv::OpLabel, {atEndLabel});
+        emitBranchBody(read->atEnd, mergeLabel);
+    }
+
+    emitOp(spirv::OpLabel, {mergeLabel});
+}
+
+void Emitter::emitRayQueryInquire(const InquireStatementNode* inquire) {
+    spirv::Op op = spirv::OpNop;
+    switch (inquire->rayProperty) {
+        case RayQueryProperty::TYPE: op = spirv::OpRayQueryGetIntersectionTypeKHR; break;
+        case RayQueryProperty::DISTANCE: op = spirv::OpRayQueryGetIntersectionTKHR; break;
+        case RayQueryProperty::INSTANCE_CUSTOM_INDEX: op = spirv::OpRayQueryGetIntersectionInstanceCustomIndexKHR; break;
+        case RayQueryProperty::INSTANCE_ID: op = spirv::OpRayQueryGetIntersectionInstanceIdKHR; break;
+        case RayQueryProperty::INSTANCE_SBT_OFFSET: op = spirv::OpRayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetKHR; break;
+        case RayQueryProperty::GEOMETRY_INDEX: op = spirv::OpRayQueryGetIntersectionGeometryIndexKHR; break;
+        case RayQueryProperty::PRIMITIVE_INDEX: op = spirv::OpRayQueryGetIntersectionPrimitiveIndexKHR; break;
+        case RayQueryProperty::BARYCENTRICS: op = spirv::OpRayQueryGetIntersectionBarycentricsKHR; break;
+        case RayQueryProperty::FRONT_FACE: op = spirv::OpRayQueryGetIntersectionFrontFaceKHR; break;
+        case RayQueryProperty::OBJECT_RAY_DIRECTION: op = spirv::OpRayQueryGetIntersectionObjectRayDirectionKHR; break;
+        case RayQueryProperty::OBJECT_RAY_ORIGIN: op = spirv::OpRayQueryGetIntersectionObjectRayOriginKHR; break;
+        case RayQueryProperty::OBJECT_TO_WORLD: op = spirv::OpRayQueryGetIntersectionObjectToWorldKHR; break;
+        case RayQueryProperty::WORLD_TO_OBJECT: op = spirv::OpRayQueryGetIntersectionWorldToObjectKHR; break;
+        case RayQueryProperty::AABB_OPAQUE: op = spirv::OpRayQueryGetIntersectionCandidateAABBOpaqueKHR; break;
+        case RayQueryProperty::RAY_TMIN: op = spirv::OpRayQueryGetRayTMinKHR; break;
+        case RayQueryProperty::RAY_FLAGS: op = spirv::OpRayQueryGetRayFlagsKHR; break;
+        case RayQueryProperty::WORLD_RAY_DIRECTION: op = spirv::OpRayQueryGetWorldRayDirectionKHR; break;
+        case RayQueryProperty::WORLD_RAY_ORIGIN: op = spirv::OpRayQueryGetWorldRayOriginKHR; break;
+        case RayQueryProperty::NONE: throw std::runtime_error("Internal Error: ray query INQUIRE without a property");
+    }
+
+    uint32_t queryPtr = lookupVariableId(inquire->resourceName);
+    uint32_t resTypeId = getExpressionType(*inquire->destination);
+    uint32_t resId = allocateId();
+    std::vector<uint32_t> operands = {resTypeId, resId, queryPtr};
+    // The Intersection operand is a constant: 0 = candidate, 1 = committed.
+    // AABB-OPAQUE is implicitly about the candidate and takes no operand.
+    if (inquire->intersection != RayQueryIntersection::NONE && inquire->rayProperty != RayQueryProperty::AABB_OPAQUE) {
+        uint32_t uintType = getOrCreateBaseType(BaseType::UINT);
+        operands.push_back(getOrCreateConstant(inquire->intersection == RayQueryIntersection::COMMITTED ? 1 : 0, uintType));
+    }
+    emitOp(op, operands);
+
+    uint32_t destPtr = emitExpression(*inquire->destination, 0, true);
+    emitOp(spirv::OpStore, {destPtr, resId});
 }
 
 void Emitter::emitPerformStatement(const PerformStatementNode& node) {
@@ -1920,6 +2072,10 @@ void Emitter::emitSyncStatement(const SyncStatementNode* sync) {
 }
 
 void Emitter::emitInquireStatement(const InquireStatementNode* inquire) {
+    if (inquire->queryType == InquireQueryType::RAY_QUERY) {
+        emitRayQueryInquire(inquire);
+        return;
+    }
     currentCapabilities.insert(spirv::CapabilityImageQuery);
     uint32_t imgVarId = lookupVariableId(inquire->resourceName);
     uint32_t imgTypeId = lookupVariableTypeId(inquire->resourceName);

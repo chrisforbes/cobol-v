@@ -104,7 +104,7 @@ Used for mapping GPU descriptors to COBOL "Files" via the **FILE-CONTROL** parag
 **SELECT Statement Syntax:**
 `SELECT [file-name] ASSIGN TO "[descriptor-target]" ORGANIZATION IS [type] [ACCESS MODE IS [mode]].`
 
-- **descriptor-target**: A string in the format `"GPU-[IMAGE|SAMPLER|BUFFER]-[SET]-[BINDING]"`.
+- **descriptor-target**: A string in the format `"GPU-[IMAGE|SAMPLER|BUFFER|SCENE]-[SET]-[BINDING]"`.
 - **ORGANIZATION types**:
 
 | Dimensionality | Combined Image Sampler | Pure Texture | Storage Image |
@@ -128,6 +128,7 @@ Used for mapping GPU descriptors to COBOL "Files" via the **FILE-CONTROL** parag
 - `ACCESS-PUSH`: Push Constants. Passes small amounts of data directly to the shader. All `FD` records are grouped into a single SPIR-V `PushConstant` block.
 - `ACCESS-UNIFORM`: Uniform Buffer (`VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER`). Read-only structured data block. Always uses `STD140` layout. The compiler automatically enforces strict alignment (e.g., 16-byte alignment for arrays) and emits `ArrayStride` decorations.
 - `ACCESS-STORAGE`: Storage Buffer (`VK_DESCRIPTOR_TYPE_STORAGE_BUFFER`). Read-write structured data block. Defaults to `STD430` layout; `STD140` and `SCALAR` are also valid.
+- `ACCELERATION-STRUCTURE`: Top-level acceleration structure (`VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR`) for ray queries. Takes no `FD` entry. Conventionally assigned to `"GPU-SCENE-[SET]-[BINDING]"`. See [5.4 Ray Queries](#54-ray-queries).
 - **ACCESS MODE**:
   - `READ-ONLY`: Emits `NonWritable` decoration.
   - `WRITE-ONLY`: Emits `NonReadable` decoration.
@@ -195,6 +196,12 @@ Required for `STORAGE-*` images. The following formats are supported:
 
 #### WORKING-STORAGE SECTION
 Defines variables stored in per-invocation memory (SPIR-V `Private` storage class).
+
+This is the only section that may hold ray query objects, declared with `USAGE IS RAY-QUERY` in place of a `PIC` clause:
+```cobol
+01  HIT-QUERY  USAGE IS RAY-QUERY.
+```
+A ray query item cannot have `PIC`, `VALUE`, `OCCURS`, `LOCATION` or subordinate items, and cannot be used as a value in expressions. See [5.4 Ray Queries](#54-ray-queries).
 
 #### LOCAL-STORAGE SECTION
 Defines variables shared across a workgroup (SPIR-V `Workgroup` storage class). Variables in this section **cannot** have initial values (`VALUE` clause).
@@ -566,6 +573,123 @@ INQUIRE [resource-name] FOR [SIZE | LEVELS] [AT LOD [lod-expr]] GIVING [target].
   - Returns a scalar `PIC I` representing the total number of mipmap levels.
   - Does not support `AT LOD`.
 
+### 5.4 Ray Queries
+Ray queries (`SPV_KHR_ray_query`) trace rays against an acceleration structure from inside an ordinary compute, vertex or fragment shader. A ray query behaves like a **cursor over intersections**: it is positioned with `START`, advanced with `READ ... NEXT`, and examined with `INQUIRE`. Ray tracing pipelines are not supported.
+
+Using ray queries raises the module to **SPIR-V 1.4**, which requires Vulkan 1.2 or Vulkan 1.1 with `VK_KHR_spirv_1_4`, plus `VK_KHR_ray_query`. In SPIR-V 1.4 modules the compiler lists every global variable in the entry point interface and emits storage buffers in the `StorageBuffer` storage class.
+
+```cobol
+FILE-CONTROL.
+    SELECT SCENE ASSIGN TO "GPU-SCENE-0-0"
+        ORGANIZATION IS ACCELERATION-STRUCTURE.
+...
+WORKING-STORAGE SECTION.
+01  HIT-QUERY   USAGE IS RAY-QUERY.
+01  QUERY-DONE  PIC U VALUE 0.
+01  KIND        PIC U.
+01  HIT-T       PIC FLOAT.
+...
+PROCEDURE DIVISION.
+    MAIN-LOGIC.
+        START HIT-QUERY ON SCENE
+            FROM RAY-ORIGIN TOWARDS RAY-DIR
+            RANGE 0.001 THRU 1000.0
+            WITH FLAGS CULL-BACK-FACING.
+
+        PERFORM UNTIL QUERY-DONE = 1
+            READ HIT-QUERY NEXT CANDIDATE
+                AT END MOVE 1 TO QUERY-DONE
+                NOT AT END
+                    INQUIRE HIT-QUERY CANDIDATE FOR TYPE GIVING KIND
+                    IF KIND = 0
+                        CONFIRM HIT-QUERY
+                    ELSE
+                        GENERATE HIT-QUERY AT DISTANCE MY-T
+                    END-IF
+            END-READ
+        END-PERFORM.
+
+        INQUIRE HIT-QUERY COMMITTED FOR DISTANCE GIVING HIT-T.
+```
+
+#### 5.4.1 START Statement
+Initializes a ray query (`OpRayQueryInitializeKHR`).
+```cobol
+START [query] ON [acceleration-structure]
+    FROM [origin] TOWARDS [direction]
+    RANGE [t-min] THRU [t-max]
+    [WITH FLAGS [flag...]]
+    [CULL-MASK [mask]].
+```
+- `origin` and `direction` must be `PIC V(3)`; `t-min` and `t-max` must be scalar floats.
+- `CULL-MASK` is a scalar integer; only the low 8 bits are used. Defaults to `255`.
+- `WITH FLAGS` and `CULL-MASK` may appear in either order.
+- **Ray flags**:
+
+| Flag | SPIR-V |
+|:---|:---|
+| `OPAQUE` | `OpaqueKHR` |
+| `NO-OPAQUE` | `NoOpaqueKHR` |
+| `TERMINATE-ON-FIRST-HIT` | `TerminateOnFirstHitKHR` |
+| `CULL-BACK-FACING` | `CullBackFacingTrianglesKHR` |
+| `CULL-FRONT-FACING` | `CullFrontFacingTrianglesKHR` |
+| `CULL-OPAQUE` | `CullOpaqueKHR` |
+| `CULL-NO-OPAQUE` | `CullNoOpaqueKHR` |
+| `SKIP-TRIANGLES` | `SkipTrianglesKHR` |
+| `SKIP-AABBS` | `SkipAABBsKHR` |
+
+  At most one of `OPAQUE`, `NO-OPAQUE`, `CULL-OPAQUE` and `CULL-NO-OPAQUE` may be given; `CULL-BACK-FACING` and `CULL-FRONT-FACING` are mutually exclusive, as are `SKIP-TRIANGLES` and `SKIP-AABBS`; and `SKIP-TRIANGLES` cannot be combined with either face culling flag. `SKIP-TRIANGLES` and `SKIP-AABBS` additionally require `rayTraversalPrimitiveCulling` (`RayTraversalPrimitiveCullingKHR`).
+
+#### 5.4.2 READ ... NEXT Statement
+Advances traversal to the next candidate intersection (`OpRayQueryProceedKHR`).
+```cobol
+READ [query] NEXT [CANDIDATE]
+    [AT END [statements...]]
+    [NOT AT END [statements...]]
+END-READ.
+```
+- `NOT AT END` runs when a candidate is available for inspection; `AT END` runs once traversal is complete.
+- Both branches are optional. `READ query NEXT CANDIDATE END-READ.` simply advances traversal, which completes it when every candidate is opaque.
+
+#### 5.4.3 CONFIRM, GENERATE and TERMINATE
+While a candidate is being examined:
+- `CONFIRM [query].` commits the current triangle candidate (`OpRayQueryConfirmIntersectionKHR`).
+- `GENERATE [query] AT DISTANCE [t].` commits a procedural (AABB) hit at scalar float distance `t` (`OpRayQueryGenerateIntersectionKHR`).
+- `TERMINATE [query].` ends traversal, keeping the current committed intersection (`OpRayQueryTerminateKHR`).
+
+#### 5.4.4 Ray Query Inquiries
+```cobol
+INQUIRE [query] [CANDIDATE | COMMITTED] FOR [property] GIVING [target].
+```
+`CANDIDATE` and `COMMITTED` select which intersection is described. Properties of the ray itself take neither.
+
+| Property | Qualifier | Target | SPIR-V |
+|:---|:---|:---|:---|
+| `TYPE` | `CANDIDATE` / `COMMITTED` | `PIC U` or `PIC I` | `OpRayQueryGetIntersectionTypeKHR` |
+| `DISTANCE` | `CANDIDATE` / `COMMITTED` | `PIC FLOAT` | `OpRayQueryGetIntersectionTKHR` |
+| `INSTANCE-CUSTOM-INDEX` | `CANDIDATE` / `COMMITTED` | `PIC I` or `PIC U` | `OpRayQueryGetIntersectionInstanceCustomIndexKHR` |
+| `INSTANCE-ID` | `CANDIDATE` / `COMMITTED` | `PIC I` or `PIC U` | `OpRayQueryGetIntersectionInstanceIdKHR` |
+| `INSTANCE-SBT-OFFSET` | `CANDIDATE` / `COMMITTED` | `PIC U` or `PIC I` | `OpRayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetKHR` |
+| `GEOMETRY-INDEX` | `CANDIDATE` / `COMMITTED` | `PIC I` or `PIC U` | `OpRayQueryGetIntersectionGeometryIndexKHR` |
+| `PRIMITIVE-INDEX` | `CANDIDATE` / `COMMITTED` | `PIC I` or `PIC U` | `OpRayQueryGetIntersectionPrimitiveIndexKHR` |
+| `BARYCENTRICS` | `CANDIDATE` / `COMMITTED` | `PIC V(2)` | `OpRayQueryGetIntersectionBarycentricsKHR` |
+| `FRONT-FACE` | `CANDIDATE` / `COMMITTED` | `PIC B` | `OpRayQueryGetIntersectionFrontFaceKHR` |
+| `OBJECT-RAY-DIRECTION` | `CANDIDATE` / `COMMITTED` | `PIC V(3)` | `OpRayQueryGetIntersectionObjectRayDirectionKHR` |
+| `OBJECT-RAY-ORIGIN` | `CANDIDATE` / `COMMITTED` | `PIC V(3)` | `OpRayQueryGetIntersectionObjectRayOriginKHR` |
+| `OBJECT-TO-WORLD` | `CANDIDATE` / `COMMITTED` | `PIC M(3,4)` | `OpRayQueryGetIntersectionObjectToWorldKHR` |
+| `WORLD-TO-OBJECT` | `CANDIDATE` / `COMMITTED` | `PIC M(3,4)` | `OpRayQueryGetIntersectionWorldToObjectKHR` |
+| `AABB-OPAQUE` | `CANDIDATE` only | `PIC B` | `OpRayQueryGetIntersectionCandidateAABBOpaqueKHR` |
+| `RAY-TMIN` | none | `PIC FLOAT` | `OpRayQueryGetRayTMinKHR` |
+| `RAY-FLAGS` | none | `PIC U` or `PIC I` | `OpRayQueryGetRayFlagsKHR` |
+| `WORLD-RAY-DIRECTION` | none | `PIC V(3)` | `OpRayQueryGetWorldRayDirectionKHR` |
+| `WORLD-RAY-ORIGIN` | none | `PIC V(3)` | `OpRayQueryGetWorldRayOriginKHR` |
+
+**Intersection `TYPE` values:**
+- `CANDIDATE`: `0` = triangle, `1` = AABB (procedural).
+- `COMMITTED`: `0` = none, `1` = triangle, `2` = generated (procedural).
+
+Ray flags and `INQUIRE` property names are recognized only in these positions, so they remain usable as data names elsewhere.
+
 ---
 
 ## 6. Implementation Status
@@ -576,6 +700,7 @@ The COBOL-V compiler currently supports:
 - **I/O**: Procedural `READ` (with `FETCH` and `GATHER` extensions), `WRITE`, and full suite of **Image Atomic Operations**.
 - **Interpolation**: Support for custom fragment interpolation via the `INTERPOLATE` statement (`CENTROID`, `SAMPLE`, and `OFFSET`).
 - **Inquiry**: `INQUIRE ... FOR SIZE` and `INQUIRE ... FOR LEVELS` for resource metadata.
+- **Ray Queries**: `ACCELERATION-STRUCTURE` resources, `USAGE IS RAY-QUERY` items, `START`, `READ ... NEXT`, `CONFIRM`, `GENERATE`, `TERMINATE`, and ray query `INQUIRE`, in compute, vertex and fragment shaders (SPIR-V 1.4). Ray tracing pipelines are not planned.
 - **Types**: Scalars, Vectors (V, IV, UV, BV), and Matrices (M).
 - **Logic**: `MOVE`, `COMPUTE`, `DISCARD`, **conditional branching** (`IF`), and **structured loops** (`PERFORM` with TIMES, UNTIL, and VARYING).
 - **Expressions**: Arithmetic, **Relational** (EQUAL, GREATER, etc.), **Logical** (AND, OR, NOT), **Bitwise** (`BIT-AND`, `BIT-OR`, etc.), and **Explicit Conversions** (`FLOAT-TO-INT`, etc.).

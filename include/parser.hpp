@@ -21,6 +21,8 @@ private:
     const Token& previous() const;
     const Token& advance();
     bool check(TokenType type) const;
+    bool checkNext(TokenType type) const;
+    bool checkContextual(const std::string& word) const;
     bool match(TokenType type);
     const Token& consume(TokenType type, const std::string& message);
     bool checkIdentifier() const;
@@ -57,6 +59,11 @@ private:
     std::unique_ptr<StatementNode> parseInquireStatement();
     std::unique_ptr<StatementNode> parseSyncStatement();
     std::unique_ptr<StatementNode> parseInterpolateStatement();
+    std::unique_ptr<StatementNode> parseRayQueryStartStatement();
+    std::unique_ptr<StatementNode> parseRayQueryReadStatement(const std::string& queryName);
+    std::unique_ptr<StatementNode> parseRayQueryConfirmStatement();
+    std::unique_ptr<StatementNode> parseRayQueryGenerateStatement();
+    std::unique_ptr<StatementNode> parseRayQueryTerminateStatement();
 
     std::unique_ptr<ExpressionNode> parseExpression();
     std::unique_ptr<ExpressionNode> parseLogicalOr();
