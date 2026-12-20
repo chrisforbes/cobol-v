@@ -361,6 +361,7 @@ The primary means of data transfer and arithmetic.
 - `COMPUTE [variable | swizzle] = [expression].`
   - Supports arithmetic, relational, and logical expressions.
   - When a relational/logical expression is assigned, the target must be a boolean type (`PIC B` or `PIC BV`).
+  - A scalar operand of an arithmetic operator with a vector operand is broadcast to every component, on either side: `0.5 * (A + B)` and `V / 2.0` are both vectors.
   - Supports advanced linear algebra operations via the `*` operator (Matrix * Vector, Vector * Matrix, and Matrix * Matrix multiplications).
   - Both `COMPUTE` and `MOVE` may assign to output built-in variables (such as `GPU-POSITION`).
 

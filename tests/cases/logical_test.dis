@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.0
 ; Generator: Khronos; 0
-; Bound: 32
+; Bound: 31
 ; Schema: 0
                OpCapability Shader
           %2 = OpExtInstImport "GLSL.std.450"
@@ -21,24 +21,23 @@
        %bool = OpTypeBool
 %_ptr_Private_bool = OpTypePointer Private %bool
          %14 = OpVariable %_ptr_Private_bool Private
-        %int = OpTypeInt 32 1
           %1 = OpFunction %void None %4
          %16 = OpLabel
          %17 = OpLoad %float %6
          %18 = OpLoad %float %9
-         %20 = OpFOrdLessThan %bool %17 %18
-         %21 = OpLoad %float %9
-         %22 = OpLoad %float %11
-         %23 = OpFOrdLessThan %bool %21 %22
-         %24 = OpLogicalAnd %bool %20 %23
-               OpStore %14 %24
-         %25 = OpLoad %float %6
-         %26 = OpLoad %float %9
-         %27 = OpFOrdGreaterThan %bool %25 %26
-         %28 = OpLoad %float %9
-         %29 = OpLoad %float %11
-         %30 = OpFOrdLessThan %bool %28 %29
-         %31 = OpLogicalOr %bool %27 %30
-               OpStore %14 %31
+         %19 = OpFOrdLessThan %bool %17 %18
+         %20 = OpLoad %float %9
+         %21 = OpLoad %float %11
+         %22 = OpFOrdLessThan %bool %20 %21
+         %23 = OpLogicalAnd %bool %19 %22
+               OpStore %14 %23
+         %24 = OpLoad %float %6
+         %25 = OpLoad %float %9
+         %26 = OpFOrdGreaterThan %bool %24 %25
+         %27 = OpLoad %float %9
+         %28 = OpLoad %float %11
+         %29 = OpFOrdLessThan %bool %27 %28
+         %30 = OpLogicalOr %bool %26 %29
+               OpStore %14 %30
                OpReturn
                OpFunctionEnd
