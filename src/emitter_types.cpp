@@ -191,12 +191,213 @@ void Emitter::emitInputOutputWithAdvancedTypes(const ProgramNode& program, const
     }
 }
 
+uint32_t Emitter::getOrCreateBasedRecordPointerType(const std::string& recordName) {
+    auto it = basedRecords.find(recordName);
+    if (it == basedRecords.end()) {
+        throw std::runtime_error("Internal Error: Unknown BASED record: " + recordName);
+    }
+    BasedRecordInfo& info = it->second;
+    if (info.physPtrTypeId != 0) {
+        return info.physPtrTypeId;
+    }
+    info.physPtrTypeId = allocateId();
+    emitOp(spirv::OpTypeForwardPointer, {info.physPtrTypeId, (uint32_t)spirv::StorageClassPhysicalStorageBuffer});
+    typeToDataType[info.physPtrTypeId] = {BaseType::POINTER, 0, 0, 0, recordName};
+    return info.physPtrTypeId;
+}
+
+uint32_t Emitter::getOrCreateUint64Type() {
+    if (uint64TypeId != 0) return uint64TypeId;
+    uint64TypeId = allocateId();
+    emitOp(spirv::OpTypeInt, {uint64TypeId, 64, 0});
+    return uint64TypeId;
+}
+
+uint32_t Emitter::getOrCreateUint64Constant(uint64_t value) {
+    std::string key = "u64_" + std::to_string(value);
+    if (constantIds.count(key)) return constantIds[key];
+    uint32_t typeId = getOrCreateUint64Type();
+    uint32_t id = allocateId();
+    uint32_t lo = (uint32_t)(value & 0xFFFFFFFFULL);
+    uint32_t hi = (uint32_t)(value >> 32);
+    emitOp(spirv::OpConstant, {typeId, id, lo, hi});
+    constantIds[key] = id;
+    return id;
+}
+
+uint32_t Emitter::emitAdvanceBasedPointer(const std::string& recordName, uint32_t basePtrId, uint32_t offsetId, uint32_t offsetTypeId, bool negate) {
+    const auto& info = basedRecords.at(recordName);
+    uint32_t u64Type = getOrCreateUint64Type();
+    uint32_t off64 = allocateId();
+    bool isSigned = !typeToDataType.count(offsetTypeId) || typeToDataType.at(offsetTypeId).baseType == BaseType::INT;
+    emitOp(isSigned ? spirv::OpSConvert : spirv::OpUConvert, {u64Type, off64, offsetId});
+    if (negate) {
+        uint32_t negId = allocateId();
+        emitOp(spirv::OpSNegate, {u64Type, negId, off64});
+        off64 = negId;
+    }
+    uint32_t strideId = getOrCreateUint64Constant(info.stride);
+    uint32_t byteOffId = allocateId();
+    emitOp(spirv::OpIMul, {u64Type, byteOffId, off64, strideId});
+    uint32_t addrId = allocateId();
+    emitOp(spirv::OpConvertPtrToU, {u64Type, addrId, basePtrId});
+    uint32_t newAddrId = allocateId();
+    emitOp(spirv::OpIAdd, {u64Type, newAddrId, addrId, byteOffId});
+    uint32_t newPtrId = allocateId();
+    emitOp(spirv::OpConvertUToPtr, {info.physPtrTypeId, newPtrId, newAddrId});
+    return newPtrId;
+}
+
+void Emitter::emitBasedRecords(const ProgramNode& program) {
+    // Pass 1: register all BASED records so forward pointers can resolve any order or cycles.
+    std::vector<const DataItemNode*> records;
+    for (const auto& div : program.divisions) {
+        if (div->divisionType != TokenType::DATA) continue;
+        for (const auto& section : div->sections) {
+            if (section->getSectionType() != SectionType::LINKAGE) continue;
+            for (const auto& node : section->children) {
+                if (auto dataItem = dynamic_cast<const DataItemNode*>(node.get())) {
+                    if (dataItem->isBased) {
+                        BasedRecordInfo info;
+                        info.layout = (dataItem->layout == LayoutType::DEFAULT) ? LayoutType::STD430 : dataItem->layout;
+                        basedRecords[dataItem->name] = info;
+                        records.push_back(dataItem);
+                    }
+                }
+            }
+        }
+    }
+
+    // Pass 2: emit struct types, PhysicalStorageBuffer pointer types, and Private pointer variables.
+    for (const DataItemNode* dataItem : records) {
+        BasedRecordInfo& info = basedRecords[dataItem->name];
+        LayoutType lt = info.layout;
+
+        struct MemberTmp {
+            std::string name;
+            uint32_t typeId;
+            uint32_t elemAlign;
+            DataType dt;
+            const DataItemNode* node;
+        };
+        std::vector<uint32_t> memberTypeIds;
+        std::vector<MemberTmp> members;
+        bool hasUnbounded = false;
+
+        for (const auto& rec : dataItem->children) {
+            uint32_t tid = getOrCreateType(rec->dataType);
+
+            uint32_t elemSize = 0, elemAlign = 4;
+            if (lt == LayoutType::STD140) calculateStd140Layout(rec->dataType, elemSize, elemAlign);
+            else if (lt == LayoutType::SCALAR) calculateScalarLayout(rec->dataType, elemSize, elemAlign);
+            else calculateStd430Layout(rec->dataType, elemSize, elemAlign);
+
+            if (rec->occursCount > 0 || rec->isUnbounded) {
+                uint32_t arrayTypeId = allocateId();
+                if (rec->isUnbounded) {
+                    hasUnbounded = true;
+                    emitOp(spirv::OpTypeRuntimeArray, {arrayTypeId, tid});
+                } else {
+                    uint32_t uintType = getOrCreateBaseType(BaseType::UINT);
+                    uint32_t countId = getOrCreateConstant(rec->occursCount, uintType);
+                    emitOp(spirv::OpTypeArray, {arrayTypeId, tid, countId});
+                }
+                arrayElementTypeIds[arrayTypeId] = tid;
+
+                uint32_t stride = elemSize;
+                if (stride % elemAlign != 0) stride += elemAlign - (stride % elemAlign);
+                if (lt == LayoutType::STD140 && stride < 16) stride = 16;
+                emitOp(spirv::OpDecorate, {arrayTypeId, (uint32_t)spirv::DecorationArrayStride, stride});
+                tid = arrayTypeId;
+            }
+
+            memberTypeIds.push_back(tid);
+            members.push_back({rec->name, tid, elemAlign, rec->dataType, rec.get()});
+        }
+
+        uint32_t blockTypeId = allocateId();
+        std::vector<uint32_t> structOperands = {blockTypeId};
+        structOperands.insert(structOperands.end(), memberTypeIds.begin(), memberTypeIds.end());
+        emitOp(spirv::OpTypeStruct, structOperands);
+        emitOp(spirv::OpDecorate, {blockTypeId, (uint32_t)spirv::DecorationBlock});
+        blockDecs[blockTypeId] = spirv::DecorationBlock;
+        emitOpName(blockTypeId, "_" + dataItem->name + "Block");
+        for (size_t i = 0; i < members.size(); ++i) {
+            emitOpMemberName(blockTypeId, (uint32_t)i, members[i].name);
+        }
+
+        uint32_t offset = 0;
+        uint32_t maxAlign = 1;
+        for (uint32_t i = 0; i < (uint32_t)members.size(); ++i) {
+            uint32_t mSize = 0, mAlign = 4;
+            if (lt == LayoutType::STD140) calculateStd140Layout(members[i].dt, mSize, mAlign);
+            else if (lt == LayoutType::SCALAR) calculateScalarLayout(members[i].dt, mSize, mAlign);
+            else calculateStd430Layout(members[i].dt, mSize, mAlign);
+
+            if (lt == LayoutType::STD140 && (members[i].node->occursCount > 0 || members[i].node->isUnbounded)) {
+                if (mAlign < 16) mAlign = 16;
+            }
+            if (mAlign > maxAlign) maxAlign = mAlign;
+
+            if (offset % mAlign != 0) offset += mAlign - (offset % mAlign);
+            emitOp(spirv::OpMemberDecorate, {blockTypeId, i, (uint32_t)spirv::DecorationOffset, offset});
+
+            if (members[i].dt.matrixRows > 0) {
+                emitOp(spirv::OpMemberDecorate, {blockTypeId, i, (uint32_t)spirv::DecorationColMajor});
+                uint32_t colStride = (uint32_t)members[i].dt.matrixRows * 4;
+                if (lt == LayoutType::STD140 && colStride < 16) colStride = 16;
+                emitOp(spirv::OpMemberDecorate, {blockTypeId, i, (uint32_t)spirv::DecorationMatrixStride, colStride});
+            }
+
+            info.members[members[i].name] = {i, members[i].typeId, members[i].elemAlign, members[i].node};
+
+            if (members[i].node->occursCount > 0) {
+                uint32_t stride = mSize;
+                if (stride % members[i].elemAlign != 0) stride += members[i].elemAlign - (stride % members[i].elemAlign);
+                if (lt == LayoutType::STD140 && stride < 16) stride = 16;
+                offset += stride * members[i].node->occursCount;
+            } else if (!members[i].node->isUnbounded) {
+                offset += mSize;
+            }
+        }
+
+        if (!hasUnbounded) {
+            if (lt == LayoutType::STD140 && maxAlign < 16) maxAlign = 16;
+            if (offset % maxAlign != 0) offset += maxAlign - (offset % maxAlign);
+            info.stride = offset;
+        }
+
+        if (info.physPtrTypeId == 0) {
+            info.physPtrTypeId = allocateId();
+        }
+        emitOp(spirv::OpTypePointer, {info.physPtrTypeId, (uint32_t)spirv::StorageClassPhysicalStorageBuffer, blockTypeId});
+        std::string ptrKey = std::to_string(blockTypeId) + "_" + std::to_string((int)spirv::StorageClassPhysicalStorageBuffer);
+        typeCache[ptrKey] = info.physPtrTypeId;
+        pointerBaseTypeIds[info.physPtrTypeId] = blockTypeId;
+        typeToDataType[info.physPtrTypeId] = {BaseType::POINTER, 0, 0, 0, dataItem->name};
+
+        uint32_t varPtrTypeId = getOrCreatePointerType(info.physPtrTypeId, spirv::StorageClassPrivate);
+        uint32_t varId = allocateId();
+        emitOp(spirv::OpVariable, {varPtrTypeId, varId, (uint32_t)spirv::StorageClassPrivate});
+        emitOpName(varId, dataItem->name);
+        idStorageClasses[varId] = spirv::StorageClassPrivate;
+
+        info.varId = varId;
+        info.structTypeId = blockTypeId;
+        info.structEmitted = true;
+    }
+}
+
 void Emitter::emitTypesAndConstants(const ProgramNode& program) {
     voidTypeId = allocateId();
     emitOp(spirv::OpTypeVoid, {voidTypeId});
     
     voidFuncTypeId = allocateId();
     emitOp(spirv::OpTypeFunction, {voidFuncTypeId, voidTypeId});
+
+    if (usesPhysicalStorageBuffer) {
+        emitBasedRecords(program);
+    }
 
     for (const auto& div : program.divisions) {
         if (div->divisionType == TokenType::DATA) {
@@ -205,6 +406,7 @@ void Emitter::emitTypesAndConstants(const ProgramNode& program) {
                 
                 for (const auto& node : section->children) {
                     if (auto dataItem = dynamic_cast<DataItemNode*>(node.get())) {
+                        if (dataItem->isBased) continue;
                         uint32_t typeId = getOrCreateType(dataItem->dataType);
                         spirv::StorageClass sc = spirv::StorageClassPrivate;
                         
@@ -643,6 +845,9 @@ uint32_t Emitter::getOrCreateBaseType(BaseType type) {
 }
 
 uint32_t Emitter::getOrCreateType(const DataType& type) {
+    if (type.baseType == BaseType::POINTER) {
+        return getOrCreateBasedRecordPointerType(type.pointerTo);
+    }
     std::string key = std::to_string((int)type.baseType) + "," + std::to_string(type.vectorSize) + "," + std::to_string(type.matrixRows) + "," + std::to_string(type.matrixCols);
     if (typeCache.count(key)) return typeCache[key];
     uint32_t baseId = getOrCreateBaseType(type.baseType);
@@ -721,6 +926,7 @@ uint32_t Emitter::getOrCreateDebugType(uint32_t typeId) {
         } else {
             uint32_t nameId = allocateId();
             uint32_t encodingValue = 0;
+            uint32_t bitSize = 32;
             if (dt.baseType == BaseType::INT) {
                 emitOpString(spirv::OpString, nameId, "int");
                 encodingValue = 4; // Signed
@@ -733,11 +939,15 @@ uint32_t Emitter::getOrCreateDebugType(uint32_t typeId) {
             } else if (dt.baseType == BaseType::BOOL) {
                 emitOpString(spirv::OpString, nameId, "bool");
                 encodingValue = 2; // Boolean
+            } else if (dt.baseType == BaseType::POINTER) {
+                emitOpString(spirv::OpString, nameId, "uint64_t");
+                encodingValue = 6; // Unsigned
+                bitSize = 64;
             } else {
                 emitOpString(spirv::OpString, nameId, "void");
                 encodingValue = 0; // Unspecified
             }
-            uint32_t sizeId = getOrCreateConstant(32, uintTypeId);
+            uint32_t sizeId = getOrCreateConstant(bitSize, uintTypeId);
             uint32_t encodingId = getOrCreateConstant(encodingValue, uintTypeId);
             
             debugTypeId = allocateId();
@@ -817,6 +1027,11 @@ uint32_t Emitter::getOrCreateConstant(const LiteralNode& literal, uint32_t typeI
 }
 
 void Emitter::calculateStd430Layout(const DataType& type, uint32_t& size, uint32_t& align) {
+    if (type.baseType == BaseType::POINTER) {
+        size = 8;
+        align = 8;
+        return;
+    }
     uint32_t baseSize = 4; // float, int, uint are all 4 bytes
     
     if (type.matrixRows > 0) {
@@ -841,6 +1056,11 @@ void Emitter::calculateStd430Layout(const DataType& type, uint32_t& size, uint32
 }
 
 void Emitter::calculateStd140Layout(const DataType& type, uint32_t& size, uint32_t& align) {
+    if (type.baseType == BaseType::POINTER) {
+        size = 8;
+        align = 8;
+        return;
+    }
     uint32_t baseSize = 4;
     
     if (type.matrixRows > 0) {
@@ -863,7 +1083,12 @@ void Emitter::calculateStd140Layout(const DataType& type, uint32_t& size, uint32
 }
 
 void Emitter::calculateScalarLayout(const DataType& type, uint32_t& size, uint32_t& align) {
-    // SCALAR layout (VK_EXT_scalar_block_layout): all types align to 4 bytes.
+    if (type.baseType == BaseType::POINTER) {
+        size = 8;
+        align = 8;
+        return;
+    }
+    // SCALAR layout (VK_EXT_scalar_block_layout): all 32-bit types align to 4 bytes.
     align = 4;
     if (type.matrixRows > 0) {
         size = type.matrixRows * type.matrixCols * 4;

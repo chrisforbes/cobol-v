@@ -244,3 +244,66 @@ PROCEDURE DIVISION.
     // A call ending the paragraph does not swallow the next paragraph's name.
     EXPECT_EQ(calledParagraph(stmts[6].get()), "STEP");
 }
+
+TEST(ParserTest, ParseBufferDeviceAddress) {
+    std::string source = R"(
+        IDENTIFICATION DIVISION.
+        PROGRAM-ID. BDA-PARSE.
+        DATA DIVISION.
+        LINKAGE SECTION.
+        01 NODE-REC BASED LAYOUT IS SCALAR.
+            05 VAL PIC FLOAT.
+            05 NEXT-PTR USAGE IS POINTER TO NODE-REC.
+            05 ITEMS PIC V(4) OCCURS UNBOUNDED TIMES.
+        WORKING-STORAGE SECTION.
+        01 SAVED USAGE IS POINTER TO NODE-REC.
+        PROCEDURE DIVISION.
+            MAIN-LOGIC.
+                SET ADDRESS OF NODE-REC TO SAVED.
+                SET ADDRESS OF NODE-REC UP BY 1.
+                SET ADDRESS OF NODE-REC DOWN BY 2.
+                MOVE ADDRESS OF NODE-REC TO SAVED.
+                GOBACK.
+    )";
+
+    Lexer lexer(source);
+    auto tokens = lexer.tokenize();
+    Parser parser(tokens);
+    auto ast = parser.parse();
+    ASSERT_NE(ast, nullptr);
+
+    const DataItemNode* basedRec = nullptr;
+    const SectionNode* mainPara = nullptr;
+    for (const auto& div : ast->divisions) {
+        if (div->divisionType == TokenType::DATA) {
+            for (const auto& sec : div->sections) {
+                if (sec->getSectionType() == SectionType::LINKAGE) {
+                    ASSERT_EQ(sec->children.size(), 1u);
+                    basedRec = dynamic_cast<const DataItemNode*>(sec->children[0].get());
+                }
+            }
+        } else if (div->divisionType == TokenType::PROCEDURE) {
+            ASSERT_EQ(div->sections.size(), 1u);
+            mainPara = div->sections[0].get();
+        }
+    }
+
+    ASSERT_NE(basedRec, nullptr);
+    EXPECT_TRUE(basedRec->isBased);
+    EXPECT_EQ(basedRec->layout, LayoutType::SCALAR);
+    ASSERT_EQ(basedRec->children.size(), 3u);
+    EXPECT_TRUE(basedRec->children[1]->isPointer);
+    EXPECT_EQ(basedRec->children[1]->pointerTo, "NODE-REC");
+    EXPECT_TRUE(basedRec->children[2]->isUnbounded);
+
+    ASSERT_NE(mainPara, nullptr);
+    ASSERT_GE(mainPara->children.size(), 4u);
+    auto s0 = dynamic_cast<const SetAddressNode*>(mainPara->children[0].get());
+    auto s1 = dynamic_cast<const SetAddressNode*>(mainPara->children[1].get());
+    auto s2 = dynamic_cast<const SetAddressNode*>(mainPara->children[2].get());
+    auto m3 = dynamic_cast<const MoveNode*>(mainPara->children[3].get());
+    ASSERT_NE(s0, nullptr); EXPECT_EQ(s0->mode, SetAddressNode::Mode::ASSIGN);
+    ASSERT_NE(s1, nullptr); EXPECT_EQ(s1->mode, SetAddressNode::Mode::UP_BY);
+    ASSERT_NE(s2, nullptr); EXPECT_EQ(s2->mode, SetAddressNode::Mode::DOWN_BY);
+    ASSERT_NE(m3, nullptr); EXPECT_NE(dynamic_cast<const AddressOfNode*>(m3->source.get()), nullptr);
+}

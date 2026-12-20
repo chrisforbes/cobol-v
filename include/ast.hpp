@@ -91,6 +91,12 @@ public:
     ConversionNode(TokenType t, std::unique_ptr<ExpressionNode> e) : convType(t), expr(std::move(e)) {}
 };
 
+class AddressOfNode : public ExpressionNode {
+public:
+    std::string recordName;
+    AddressOfNode(std::string name) : recordName(std::move(name)) {}
+};
+
 class StatementNode : public AstNode {
 public:
     AstNodeType getType() const override { return AstNodeType::STATEMENT; }
@@ -106,6 +112,17 @@ class MoveNode : public StatementNode {
 public:
     std::unique_ptr<ExpressionNode> source;
     std::unique_ptr<ExpressionNode> destination;
+};
+
+// SET ADDRESS OF <based-record> TO <ptr-expr>
+// SET ADDRESS OF <based-record> UP BY <count-expr>
+// SET ADDRESS OF <based-record> DOWN BY <count-expr>
+class SetAddressNode : public StatementNode {
+public:
+    enum class Mode { ASSIGN, UP_BY, DOWN_BY };
+    Mode mode = Mode::ASSIGN;
+    std::string recordName;
+    std::unique_ptr<ExpressionNode> expr;
 };
 
 class ComputeNode : public StatementNode {
@@ -311,11 +328,16 @@ public:
 
 enum class BaseType {
     FLOAT, INT, UINT, BOOL, UNKNOWN,
-    RAY_QUERY // Opaque ray query object (USAGE IS RAY-QUERY)
+    RAY_QUERY, // Opaque ray query object (USAGE IS RAY-QUERY)
+    POINTER    // PhysicalStorageBuffer pointer (USAGE IS POINTER TO <record>)
 };
 
 enum class InterpolationMode {
     NONE, FLAT, NOPERSPECTIVE, SMOOTH
+};
+
+enum class LayoutType {
+    STD140, STD430, SCALAR, DEFAULT
 };
 
 struct DataType {
@@ -323,6 +345,7 @@ struct DataType {
     int vectorSize = 0;
     int matrixRows = 0;
     int matrixCols = 0;
+    std::string pointerTo;
 };
 
 enum class ShaderStage {
@@ -340,12 +363,15 @@ public:
     std::unique_ptr<ExpressionNode> initialValue;
     bool isPointer = false;
     std::string pointerTo;
+    bool isBased = false;
+    LayoutType layout = LayoutType::DEFAULT;
     bool isBuiltIn = false;
     int location = -1;
     InterpolationMode interpolation = InterpolationMode::NONE;
     bool isInput = false;
     bool isOutput = false;
     int occursCount = 0;
+    bool isUnbounded = false;
     std::vector<std::unique_ptr<DataItemNode>> children;
 
     AstNodeType getType() const override { return AstNodeType::DATA_ITEM; }
@@ -399,10 +425,6 @@ enum class OrganizationType {
     TEXTURE_1D, TEXTURE_2D, TEXTURE_3D, TEXTURE_1D_ARRAY, TEXTURE_2D_ARRAY, TEXTURE_CUBE, TEXTURE_CUBE_ARRAY,
     STORAGE_1D, STORAGE_2D, STORAGE_3D, STORAGE_1D_ARRAY, STORAGE_2D_ARRAY, STORAGE_CUBE, STORAGE_CUBE_ARRAY,
     SAMPLER, ACCESS_PUSH, ACCESS_UNIFORM, ACCESS_STORAGE, ACCELERATION_STRUCTURE, UNKNOWN
-};
-
-enum class LayoutType {
-    STD140, STD430, SCALAR, DEFAULT
 };
 
 enum class AccessMode {

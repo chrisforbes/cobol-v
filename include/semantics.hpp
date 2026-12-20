@@ -32,6 +32,9 @@ struct Symbol {
     int location = -1;
     InterpolationMode interpolation = InterpolationMode::NONE;
     int occursCount = 0;
+    bool isBased = false;
+    bool isUnbounded = false;
+    bool hasUnboundedMember = false;
     spirv::StorageClass storageClass = spirv::StorageClassMax;
 };
 
@@ -54,8 +57,12 @@ private:
     std::map<std::string, const SectionNode*> paragraphs;
     std::map<std::string, std::set<std::string>> performEdges;
     std::string currentParagraph;
+    std::map<std::string, const DataItemNode*> basedRecords;
+    std::vector<const DataItemNode*> pointerItems;
+    bool inBasedRecord = false;
     void collectParagraphs(const DivisionNode& procedure);
     void validatePerformGraph();
+    void validatePointerTargets();
     ShaderStage shaderStage = ShaderStage::COMPUTE;
 
     void visitDivision(const DivisionNode& division);
@@ -72,6 +79,7 @@ private:
     void validateAtomicOp(const AtomicOpNode& atomic);
     void validateCohortOp(const CohortOpNode& cohort);
     void validateMove(const MoveNode& move);
+    void validateSetAddress(const SetAddressNode& setAddr);
     void validateCall(const CallNode& call);
     void validateSync(const SyncStatementNode& sync);
     void validateInquire(const InquireStatementNode& inquire);

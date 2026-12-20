@@ -187,6 +187,7 @@ void Emitter::emitStatement(const StatementNode& stmt) {
         emitOp(spirv::OpFunctionCall, {voidTypeId, allocateId(), findParagraphFunction(call->paragraphName)->functionId});
     }
     else if (auto move = dynamic_cast<const MoveNode*>(&stmt)) emitMove(move->source.get(), move->destination.get());
+    else if (auto setAddr = dynamic_cast<const SetAddressNode*>(&stmt)) emitSetAddress(setAddr);
     else if (auto compute = dynamic_cast<const ComputeNode*>(&stmt)) emitMove(compute->expression.get(), compute->destination.get());
     else if (auto read = dynamic_cast<const ReadNode*>(&stmt)) emitRead(read);
     else if (auto write = dynamic_cast<const WriteNode*>(&stmt)) emitWrite(write);
@@ -327,7 +328,7 @@ void Emitter::emitPerformStatement(const PerformStatementNode& node) {
         DataType type = typeToDataType.at(typeId);
         if (type.baseType == BaseType::FLOAT) emitOp(spirv::OpFAdd, {typeId, resId, varValId, byId});
         else emitOp(spirv::OpIAdd, {typeId, resId, varValId, byId});
-        emitOp(spirv::OpStore, {varId, resId});
+        emitStore(varId, resId);
     }
     emitOp(spirv::OpBranch, {headerLabel});
 
@@ -357,19 +358,18 @@ void Emitter::emitMove(const ExpressionNode* sourceExpr, const ExpressionNode* d
     
     if (auto identDest = dynamic_cast<const IdentifierNode*>(destExpr)) {
         uint32_t destVarId = emitExpression(*identDest, 0, true);
-        emitOp(spirv::OpStore, {destVarId, sourceId});
+        emitStore(destVarId, sourceId);
     } else if (auto qidentDest = dynamic_cast<const QualifiedIdentifierNode*>(destExpr)) {
         uint32_t ptrId = emitExpression(*qidentDest, 0, true);
-        emitOp(spirv::OpStore, {ptrId, sourceId});
+        emitStore(ptrId, sourceId);
     } else if (auto swizDest = dynamic_cast<const SwizzleNode*>(destExpr)) {
         uint32_t varId = emitExpression(*swizDest->inner, 0, true);
         uint32_t varTypeId = getExpressionType(*swizDest->inner);
         if (swizDest->components.size() == 1) {
             uint32_t ptrId = emitSwizzle(*swizDest, true);
-            emitOp(spirv::OpStore, {ptrId, sourceId});
+            emitStore(ptrId, sourceId);
         } else {
-            uint32_t oldValId = allocateId();
-            emitOp(spirv::OpLoad, {varTypeId, oldValId, varId});
+            uint32_t oldValId = emitLoad(varTypeId, varId);
             uint32_t resId = allocateId();
             std::vector<uint32_t> shuffleOperands = {varTypeId, resId, oldValId, sourceId};
             int varSize = 1;
@@ -384,8 +384,24 @@ void Emitter::emitMove(const ExpressionNode* sourceExpr, const ExpressionNode* d
                 else shuffleOperands.push_back((uint32_t)i);
             }
             emitOp(spirv::OpVectorShuffle, shuffleOperands);
-            emitOp(spirv::OpStore, {varId, resId});
+            emitStore(varId, resId);
         }
+    }
+}
+
+void Emitter::emitSetAddress(const SetAddressNode* setAddr) {
+    const auto& info = basedRecords.at(setAddr->recordName);
+    if (setAddr->mode == SetAddressNode::Mode::ASSIGN) {
+        uint32_t ptrVal = emitExpression(*setAddr->expr, info.physPtrTypeId);
+        emitStore(info.varId, ptrVal);
+    } else {
+        uint32_t curPtr = emitLoad(info.physPtrTypeId, info.varId);
+        uint32_t offsetId = emitExpression(*setAddr->expr);
+        uint32_t offsetTypeId = getExpressionType(*setAddr->expr);
+        uint32_t newPtr = emitAdvanceBasedPointer(
+            setAddr->recordName, curPtr, offsetId, offsetTypeId,
+            setAddr->mode == SetAddressNode::Mode::DOWN_BY);
+        emitStore(info.varId, newPtr);
     }
 }
 
@@ -403,7 +419,7 @@ void Emitter::emitCall(const CallNode* call) {
         uint32_t resultId = allocateId();
         emitOp(spirv::OpDot, { getOrCreateBaseType(BaseType::FLOAT), resultId, aId, bId });
         uint32_t destPtr = emitExpression(*call->destinations[0], 0, true);
-        emitOp(spirv::OpStore, { destPtr, resultId });
+        emitStore(destPtr, resultId);
         return;
     }
 
@@ -424,7 +440,7 @@ void Emitter::emitCall(const CallNode* call) {
         
         if (!call->destinations.empty()) {
             uint32_t destPtr = emitExpression(*call->destinations[0], 0, true);
-            emitOp(spirv::OpStore, { destPtr, resultId });
+            emitStore(destPtr, resultId);
         }
         return;
     }
@@ -456,7 +472,7 @@ void Emitter::emitCall(const CallNode* call) {
 
         if (!call->destinations.empty()) {
             uint32_t destPtr = emitExpression(*call->destinations[0], 0, true);
-            emitOp(spirv::OpStore, { destPtr, resultId });
+            emitStore(destPtr, resultId);
         }
     } else {
         // Multi-result (Destructuring Struct)
@@ -478,7 +494,7 @@ void Emitter::emitCall(const CallNode* call) {
             uint32_t memberId = allocateId();
             emitOp(spirv::OpCompositeExtract, { memberTypes[i], memberId, resultId, (uint32_t)i });
             uint32_t destPtr = emitExpression(*call->destinations[i], 0, true);
-            emitOp(spirv::OpStore, { destPtr, memberId });
+            emitStore(destPtr, memberId);
         }
     }
 }

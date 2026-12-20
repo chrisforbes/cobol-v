@@ -49,10 +49,13 @@ std::vector<uint32_t> Emitter::emit(const ProgramNode& program, const std::set<s
     pushConstantSelectName = "";
     pushConstantMembers.clear();
     uniformBlocks.clear();
+    basedRecords.clear();
+    idAlignments.clear();
     timesCounterIds.clear();
     imageMetadata.clear();
     blockDecs.clear();
     usesImageAtomics = false;
+    usesPhysicalStorageBuffer = false;
     currentCapabilities.clear();
 
     capabilityStream.clear();
@@ -68,11 +71,13 @@ std::vector<uint32_t> Emitter::emit(const ProgramNode& program, const std::set<s
     entryPointInterfaces.clear();
     globalVariableIds.clear();
     accelStructTypeId = 0;
+    uint64TypeId = 0;
 
     currentStream = &capabilityStream;
     currentCapabilities = capabilities;
     shaderStage = program.shaderStage;
     spirv14 = currentCapabilities.count(spirv::CapabilityRayQueryKHR) > 0;
+    usesPhysicalStorageBuffer = currentCapabilities.count(spirv::CapabilityPhysicalStorageBufferAddresses) > 0;
     
     std::map<std::string, FDMeta> fdMetas;
 
@@ -279,9 +284,12 @@ void Emitter::emitOp(spirv::Op op, const std::vector<uint32_t>& operands) {
         case spirv::OpTypeSampledImage:
         case spirv::OpTypeSampler:
         case spirv::OpTypeStruct:
+        case spirv::OpTypeArray:
+        case spirv::OpTypeRuntimeArray:
         case spirv::OpTypeAccelerationStructureKHR:
         case spirv::OpTypeRayQueryKHR:
         case spirv::OpTypePointer:
+        case spirv::OpTypeForwardPointer:
         case spirv::OpTypeFunction:
         case spirv::OpConstant:
         case spirv::OpConstantComposite:
@@ -393,6 +401,9 @@ void Emitter::emitCapabilities() {
     if (currentCapabilities.count(spirv::CapabilityRayQueryKHR)) {
         emitExtension("SPV_KHR_ray_query");
     }
+    if (usesPhysicalStorageBuffer) {
+        emitExtension("SPV_KHR_physical_storage_buffer");
+    }
     if (usesImageAtomics) {
         // No special capability needed for OpImageTexelPointer on standard images?
         // Or maybe CapabilityImageQuery? We'll see.
@@ -401,7 +412,7 @@ void Emitter::emitCapabilities() {
 
 void Emitter::emitMemoryModel() {
     emitOp(spirv::OpMemoryModel, {
-        (uint32_t)spirv::AddressingModelLogical,
+        (uint32_t)(usesPhysicalStorageBuffer ? spirv::AddressingModelPhysicalStorageBuffer64 : spirv::AddressingModelLogical),
         (uint32_t)spirv::MemoryModelGLSL450
     });
 }
@@ -542,6 +553,36 @@ uint32_t Emitter::lookupVariableTypeId(const std::string& name) {
 
 bool Emitter::isConstant(uint32_t id) {
     return idStorageClasses.find(id) == idStorageClasses.end();
+}
+
+uint32_t Emitter::getPointerAlignment(uint32_t ptrId, uint32_t valueTypeId) {
+    if (idAlignments.count(ptrId)) return idAlignments.at(ptrId);
+    if (valueTypeId != 0 && typeToDataType.count(valueTypeId)) {
+        uint32_t sz = 0, al = 4;
+        calculateStd430Layout(typeToDataType.at(valueTypeId), sz, al);
+        return al;
+    }
+    return 4;
+}
+
+uint32_t Emitter::emitLoad(uint32_t typeId, uint32_t ptrId) {
+    uint32_t resId = allocateId();
+    if (idStorageClasses.count(ptrId) && idStorageClasses.at(ptrId) == spirv::StorageClassPhysicalStorageBuffer) {
+        uint32_t align = getPointerAlignment(ptrId, typeId);
+        emitOp(spirv::OpLoad, {typeId, resId, ptrId, (uint32_t)spirv::MemoryAccessAlignedMask, align});
+    } else {
+        emitOp(spirv::OpLoad, {typeId, resId, ptrId});
+    }
+    return resId;
+}
+
+void Emitter::emitStore(uint32_t ptrId, uint32_t valId) {
+    if (idStorageClasses.count(ptrId) && idStorageClasses.at(ptrId) == spirv::StorageClassPhysicalStorageBuffer) {
+        uint32_t align = getPointerAlignment(ptrId);
+        emitOp(spirv::OpStore, {ptrId, valId, (uint32_t)spirv::MemoryAccessAlignedMask, align});
+    } else {
+        emitOp(spirv::OpStore, {ptrId, valId});
+    }
 }
 
 } // namespace cobolv

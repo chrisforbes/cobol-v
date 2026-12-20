@@ -106,11 +106,45 @@ uint32_t Emitter::emitExpression(const ExpressionNode& expr, uint32_t expectedTy
         if (asPointer) return varId;
         if (isConstant(varId)) return varId;
 
-        uint32_t resId = allocateId();
-        emitOp(spirv::OpLoad, {typeId, resId, varId});
-        return resId;
+        return emitLoad(typeId, varId);
+    }
+    if (auto addr = dynamic_cast<const AddressOfNode*>(&expr)) {
+        const auto& info = basedRecords.at(addr->recordName);
+        return emitLoad(info.physPtrTypeId, info.varId);
     }
     if (auto qident = dynamic_cast<const QualifiedIdentifierNode*>(&expr)) {
+        if (auto parentIdent = dynamic_cast<const IdentifierNode*>(qident->parent.get())) {
+            if (basedRecords.count(parentIdent->name)) {
+                const auto& info = basedRecords.at(parentIdent->name);
+                const auto& member = info.members.at(qident->name);
+                uint32_t basePtrId = emitLoad(info.physPtrTypeId, info.varId);
+                uint32_t memberIndexId = getOrCreateConstant((int)member.index, getOrCreateBaseType(BaseType::INT));
+
+                uint32_t finalTypeId = member.typeId;
+                std::vector<uint32_t> indices = { memberIndexId };
+                if (qident->subscript) {
+                    indices.push_back(emitExpression(*qident->subscript));
+                    finalTypeId = arrayElementTypeIds.at(member.typeId);
+                }
+
+                spirv::StorageClass sc = spirv::StorageClassPhysicalStorageBuffer;
+                if (parentIdent->subscript) {
+                    uint32_t elemIdxId = emitExpression(*parentIdent->subscript);
+                    uint32_t elemIdxTypeId = getExpressionType(*parentIdent->subscript);
+                    basePtrId = emitAdvanceBasedPointer(parentIdent->name, basePtrId, elemIdxId, elemIdxTypeId, false);
+                }
+                uint32_t ptrTypeId = getOrCreatePointerType(finalTypeId, sc);
+                uint32_t memberPtrId = allocateId();
+                std::vector<uint32_t> operands = { ptrTypeId, memberPtrId, basePtrId };
+                operands.insert(operands.end(), indices.begin(), indices.end());
+                emitOp(spirv::OpAccessChain, operands);
+                idStorageClasses[memberPtrId] = sc;
+                idAlignments[memberPtrId] = member.elementAlign;
+
+                if (asPointer) return memberPtrId;
+                return emitLoad(finalTypeId, memberPtrId);
+            }
+        }
         if (pushConstantMembers.count(qident->name)) {
             auto const& member = pushConstantMembers.at(qident->name);
             Token t = {TokenType::NUMBER, std::to_string(member.index), 0, 0};
@@ -209,7 +243,17 @@ uint32_t Emitter::getExpressionType(const ExpressionNode& expr) {
         }
         return typeId;
     }
+    if (auto addr = dynamic_cast<const AddressOfNode*>(&expr)) {
+        return basedRecords.at(addr->recordName).physPtrTypeId;
+    }
     if (auto qident = dynamic_cast<const QualifiedIdentifierNode*>(&expr)) {
+        if (auto parentIdent = dynamic_cast<const IdentifierNode*>(qident->parent.get())) {
+            if (basedRecords.count(parentIdent->name)) {
+                uint32_t typeId = basedRecords.at(parentIdent->name).members.at(qident->name).typeId;
+                if (qident->subscript && arrayElementTypeIds.count(typeId)) return arrayElementTypeIds.at(typeId);
+                return typeId;
+            }
+        }
         uint32_t typeId = 0;
         if (pushConstantMembers.count(qident->name)) typeId = pushConstantMembers.at(qident->name).typeId;
         else {
@@ -502,6 +546,7 @@ uint32_t Emitter::emitSwizzle(const SwizzleNode& swizzle, bool asPointer) {
             uint32_t resId = allocateId();
             emitOp(spirv::OpAccessChain, {ptrTypeId, resId, varId, idxId});
             idStorageClasses[resId] = sc;
+            if (sc == spirv::StorageClassPhysicalStorageBuffer) idAlignments[resId] = 4;
             return resId;
         } else throw std::runtime_error("Cannot take pointer to multi-component swizzle");
     } else {
@@ -509,8 +554,7 @@ uint32_t Emitter::emitSwizzle(const SwizzleNode& swizzle, bool asPointer) {
         if (isConst) {
             fullValId = varId;
         } else {
-            fullValId = allocateId();
-            emitOp(spirv::OpLoad, {varTypeId, fullValId, varId});
+            fullValId = emitLoad(varTypeId, varId);
         }
         if (swizzle.components.size() == 1) {
             uint32_t resId = allocateId();

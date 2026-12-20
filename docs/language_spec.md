@@ -238,7 +238,23 @@ COBOL-V does away with all of the existing picture string formats you might be f
 | `PIC M(R, C)` | `matRxC` | Matrix with R rows and C columns |
 
 #### LINKAGE SECTION
-Used for **BASED** records, typically mapped to Buffer Device Address (BDA) pointers or Descriptor Sets.
+Used for **BASED** records mapped to Vulkan Buffer Device Addresses (`VK_KHR_buffer_device_address` / `SPV_KHR_physical_storage_buffer`) as well as hardware built-ins.
+
+```cobol
+LINKAGE SECTION.
+    01  RESULTS-RECORDS BASED LAYOUT IS STD430.
+        05  TOTAL-BRIGHTNESS PIC FLOAT.
+        05  PIXEL-COUNT      PIC I.
+        05  ITEMS            PIC V(4) OCCURS UNBOUNDED TIMES.
+```
+
+- **`BASED`**: Declares a `01`-level record whose storage is backed by a 64-bit `PhysicalStorageBuffer` pointer (held in a `Private` variable). Optional `LAYOUT IS STD430 | STD140 | SCALAR` controls member alignment and offsets (default `STD430`).
+- **`USAGE IS POINTER TO <record>`**: Declares a 64-bit pointer to a `BASED` record. Valid inside `FILE SECTION` blocks (`ACCESS-PUSH`, `ACCESS-UNIFORM`, `ACCESS-STORAGE`), `WORKING-STORAGE SECTION`, and subordinate fields of `BASED` records (including self-referential linked structures via `OpTypeForwardPointer`).
+- **`OCCURS UNBOUNDED TIMES`**: Declares a runtime-sized array (`OpTypeRuntimeArray`) as the final subordinate field of a `BASED` record.
+- **`SET ADDRESS OF <record> TO <ptr-expr>`**: Binds a `BASED` record to a pointer value.
+- **`SET ADDRESS OF <record> UP BY <n>` / `DOWN BY <n>`**: Advances or retreats a fixed-size `BASED` record's pointer by `n` record strides (disallowed on records with `OCCURS UNBOUNDED TIMES`).
+- **`ADDRESS OF <record>`**: Evaluates to the current `POINTER TO <record>` value (e.g. for saving in `WORKING-STORAGE` or copying to another `BASED` record).
+- **Direct indexing & atomics**: Fixed-size `BASED` records can also be indexed directly (`FIELD OF REC(IDX)`), and integer fields of `BASED` records support `ATOMIC-*` operations.
 
 ### 1.4 PROCEDURE DIVISION
 Contains the executable logic of the shader.

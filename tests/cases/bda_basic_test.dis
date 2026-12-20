@@ -1,0 +1,77 @@
+; SPIR-V
+; Version: 1.0
+; Generator: Khronos; 0
+; Bound: 52
+; Schema: 0
+               OpCapability Shader
+               OpCapability PhysicalStorageBufferAddresses
+               OpExtension "SPV_KHR_physical_storage_buffer"
+          %2 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel PhysicalStorageBuffer64 GLSL450
+               OpEntryPoint GLCompute %1 "MAIN"
+               OpExecutionMode %1 LocalSize 64 1 1
+               OpDecorate %_arr_float_uint_4 ArrayStride 4
+               OpDecorate %_struct_10 Block
+               OpMemberDecorate %_struct_10 0 Offset 0
+               OpMemberDecorate %_struct_10 1 Offset 16
+               OpMemberDecorate %_struct_10 2 Offset 32
+               OpDecorate %_struct_16 Block
+               OpMemberDecorate %_struct_16 0 Offset 0
+               OpMemberDecorate %_struct_16 1 Offset 8
+       %void = OpTypeVoid
+          %4 = OpTypeFunction %void
+      %float = OpTypeFloat 32
+    %v4float = OpTypeVector %float 4
+       %uint = OpTypeInt 32 0
+     %uint_4 = OpConstant %uint 4
+%_arr_float_uint_4 = OpTypeArray %float %uint_4
+ %_struct_10 = OpTypeStruct %float %v4float %_arr_float_uint_4
+%_ptr_PhysicalStorageBuffer__struct_10 = OpTypePointer PhysicalStorageBuffer %_struct_10
+%_ptr_Private__ptr_PhysicalStorageBuffer__struct_10 = OpTypePointer Private %_ptr_PhysicalStorageBuffer__struct_10
+         %13 = OpVariable %_ptr_Private__ptr_PhysicalStorageBuffer__struct_10 Private
+%_ptr_Private_float = OpTypePointer Private %float
+         %14 = OpVariable %_ptr_Private_float Private
+ %_struct_16 = OpTypeStruct %_ptr_PhysicalStorageBuffer__struct_10 %float
+%_ptr_PushConstant__struct_16 = OpTypePointer PushConstant %_struct_16
+         %17 = OpVariable %_ptr_PushConstant__struct_16 PushConstant
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+%_ptr_PushConstant__ptr_PhysicalStorageBuffer__struct_10 = OpTypePointer PushConstant %_ptr_PhysicalStorageBuffer__struct_10
+%_ptr_PhysicalStorageBuffer_float = OpTypePointer PhysicalStorageBuffer %float
+      %int_1 = OpConstant %int 1
+%_ptr_PushConstant_float = OpTypePointer PushConstant %float
+    %float_1 = OpConstant %float 1
+%_ptr_PhysicalStorageBuffer_v4float = OpTypePointer PhysicalStorageBuffer %v4float
+      %int_2 = OpConstant %int 2
+    %float_2 = OpConstant %float 2
+          %1 = OpFunction %void None %4
+         %19 = OpLabel
+         %23 = OpAccessChain %_ptr_PushConstant__ptr_PhysicalStorageBuffer__struct_10 %17 %int_0
+         %24 = OpLoad %_ptr_PhysicalStorageBuffer__struct_10 %23
+               OpStore %13 %24
+         %25 = OpLoad %_ptr_PhysicalStorageBuffer__struct_10 %13
+         %27 = OpAccessChain %_ptr_PhysicalStorageBuffer_float %25 %int_0
+         %28 = OpLoad %float %27 Aligned 4
+         %31 = OpAccessChain %_ptr_PushConstant_float %17 %int_1
+         %32 = OpLoad %float %31
+         %33 = OpFMul %float %28 %32
+         %34 = OpLoad %_ptr_PhysicalStorageBuffer__struct_10 %13
+         %35 = OpAccessChain %_ptr_PhysicalStorageBuffer_float %34 %int_0
+               OpStore %35 %33 Aligned 4
+         %37 = OpLoad %_ptr_PhysicalStorageBuffer__struct_10 %13
+         %39 = OpAccessChain %_ptr_PhysicalStorageBuffer_v4float %37 %int_1
+         %40 = OpLoad %_ptr_PhysicalStorageBuffer__struct_10 %13
+         %41 = OpAccessChain %_ptr_PhysicalStorageBuffer_v4float %40 %int_1
+         %42 = OpAccessChain %_ptr_PhysicalStorageBuffer_float %41 %int_0
+               OpStore %42 %float_1 Aligned 4
+         %43 = OpLoad %_ptr_PhysicalStorageBuffer__struct_10 %13
+         %45 = OpAccessChain %_ptr_PhysicalStorageBuffer_float %43 %int_2 %int_0
+         %46 = OpLoad %float %45 Aligned 4
+               OpStore %14 %46
+         %47 = OpLoad %float %14
+         %49 = OpFAdd %float %47 %float_2
+         %50 = OpLoad %_ptr_PhysicalStorageBuffer__struct_10 %13
+         %51 = OpAccessChain %_ptr_PhysicalStorageBuffer_float %50 %int_2 %int_1
+               OpStore %51 %49 Aligned 4
+               OpReturn
+               OpFunctionEnd

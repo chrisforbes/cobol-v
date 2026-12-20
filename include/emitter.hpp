@@ -26,6 +26,24 @@ struct UniformBlockInfo {
     std::map<std::string, UniformMemberInfo> members; // name -> info
 };
 
+struct BasedRecordMemberInfo {
+    uint32_t index = 0;
+    uint32_t typeId = 0;
+    uint32_t elementAlign = 4;
+    const DataItemNode* node = nullptr;
+};
+
+struct BasedRecordInfo {
+    uint32_t varId = 0;
+    uint32_t structTypeId = 0;
+    uint32_t physPtrTypeId = 0;
+    uint32_t stride = 0;
+    bool structEmitted = false;
+    bool ptrArrayStrideDecorated = false;
+    LayoutType layout = LayoutType::STD430;
+    std::map<std::string, BasedRecordMemberInfo> members;
+};
+
 struct FDMeta {
     BaseType sampledType;
     std::string format;
@@ -59,7 +77,9 @@ private:
     // SPIR-V 1.4 is required by ray query (VK_KHR_ray_query depends on VK_KHR_spirv_1_4).
     // It changes the entry point interface rules and retires BufferBlock.
     bool spirv14 = false;
+    bool usesPhysicalStorageBuffer = false;
     uint32_t accelStructTypeId = 0;
+    uint32_t uint64TypeId = 0;
 
     uint32_t allocateId();
     void emitOp(spirv::Op op, const std::vector<uint32_t>& operands = {});
@@ -130,6 +150,8 @@ private:
     std::string pushConstantSelectName;
     std::map<std::string, UniformMemberInfo> pushConstantMembers;
     std::map<std::string, UniformBlockInfo> uniformBlocks;
+    std::map<std::string, BasedRecordInfo> basedRecords;
+    std::map<uint32_t, uint32_t> idAlignments;
 
     std::vector<std::pair<const PerformStatementNode*, uint32_t>> timesCounterIds;
     struct ImageMetadata {
@@ -154,12 +176,21 @@ private:
     uint32_t getOrCreateConstant(int value, uint32_t typeId);
     uint32_t getOrCreateSampledImageType(uint32_t imageTypeId);
     uint32_t getOrCreateDebugType(uint32_t typeId);
+    uint32_t getOrCreateBasedRecordPointerType(const std::string& recordName);
+    uint32_t getOrCreateUint64Type();
+    uint32_t getOrCreateUint64Constant(uint64_t value);
+    uint32_t emitAdvanceBasedPointer(const std::string& recordName, uint32_t basePtrId, uint32_t offsetId, uint32_t offsetTypeId, bool negate);
+    void emitBasedRecords(const ProgramNode& program);
+    uint32_t emitLoad(uint32_t typeId, uint32_t ptrId);
+    void emitStore(uint32_t ptrId, uint32_t valId);
+    uint32_t getPointerAlignment(uint32_t ptrId, uint32_t valueTypeId = 0);
 
     uint32_t emitExpression(const ExpressionNode& expr, uint32_t targetTypeId = 0, bool wantAddress = false);
     void emitStatement(const StatementNode& stmt);
     void emitIfStatement(const IfStatementNode& node);
     void emitPerformStatement(const PerformStatementNode& node);
     void emitMove(const ExpressionNode* sourceExpr, const ExpressionNode* destExpr);
+    void emitSetAddress(const SetAddressNode* setAddr);
     void emitRead(const ReadNode* read);
     void emitWrite(const WriteNode* write);
     void emitAtomicOp(const AtomicOpNode* atomic);
