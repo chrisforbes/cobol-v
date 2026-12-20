@@ -740,6 +740,20 @@ void SemanticAnalyzer::validateCall(const CallNode& call) {
         if (argType.baseType != BaseType::FLOAT) {
             error("Derivative instructions require floating-point arguments.", 0, 0);
         }
+    } else if (!hasQualifier && name == "DOT") {
+        if (call.arguments.size() != 2 || call.destinations.size() != 1) {
+            error("DOT expects two arguments and one GIVING target.", 0, 0);
+        }
+        DataType a = getExpressionType(*call.arguments[0]);
+        DataType b = getExpressionType(*call.arguments[1]);
+        if (a.baseType != BaseType::FLOAT || b.baseType != BaseType::FLOAT ||
+            a.vectorSize == 0 || a.vectorSize != b.vectorSize || a.matrixRows != 0 || b.matrixRows != 0) {
+            error("DOT requires two float vectors of the same size.", 0, 0);
+        }
+        DataType dest = getExpressionType(*call.destinations[0]);
+        if (dest.baseType != BaseType::FLOAT || dest.vectorSize != 0 || dest.matrixRows != 0) {
+            error("DOT requires a scalar float GIVING target.", 0, 0);
+        }
     } else {
         if (supportedGlslOps.find(name) == supportedGlslOps.end()) {
             error("Unsupported GLSL instruction: " + name, 0, 0); 

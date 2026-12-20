@@ -2649,6 +2649,17 @@ void Emitter::emitCall(const CallNode* call) {
     if (lastDot != std::string::npos) name = name.substr(lastDot + 1);
     std::transform(name.begin(), name.end(), name.begin(), ::toupper);
 
+    if (name == "DOT") {
+        // Dot product is a core instruction rather than a GLSL.std.450 one.
+        uint32_t aId = emitExpression(*call->arguments[0]);
+        uint32_t bId = emitExpression(*call->arguments[1]);
+        uint32_t resultId = allocateId();
+        emitOp(spirv::OpDot, { getOrCreateBaseType(BaseType::FLOAT), resultId, aId, bId });
+        uint32_t destPtr = emitExpression(*call->destinations[0], 0, true);
+        emitOp(spirv::OpStore, { destPtr, resultId });
+        return;
+    }
+
     if (coreOps.count(name)) {
         uint32_t opcode = coreOps[name];
         if (opcode >= 210 && opcode <= 215) {
