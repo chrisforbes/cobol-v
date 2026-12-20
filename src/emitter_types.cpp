@@ -249,27 +249,31 @@ uint32_t Emitter::emitAdvanceBasedPointer(const std::string& recordName, uint32_
 }
 
 void Emitter::emitBasedRecords(const ProgramNode& program) {
-    // Pass 1: register all BASED records so forward pointers can resolve any order or cycles.
-    std::vector<const DataItemNode*> records;
+    // Pass 1: register all layout definitions (TYPEDEFs and standalone BASED records)
+    // so forward pointers can resolve any order or cycles, and collect typed BASED windows.
+    std::vector<const DataItemNode*> layoutRecords;
+    std::vector<const DataItemNode*> typedInstances;
     for (const auto& div : program.divisions) {
         if (div->divisionType != TokenType::DATA) continue;
         for (const auto& section : div->sections) {
             if (section->getSectionType() != SectionType::LINKAGE) continue;
             for (const auto& node : section->children) {
                 if (auto dataItem = dynamic_cast<const DataItemNode*>(node.get())) {
-                    if (dataItem->isBased) {
+                    if (dataItem->isTypedef || (dataItem->isBased && dataItem->typeName.empty())) {
                         BasedRecordInfo info;
                         info.layout = (dataItem->layout == LayoutType::DEFAULT) ? LayoutType::STD430 : dataItem->layout;
                         basedRecords[dataItem->name] = info;
-                        records.push_back(dataItem);
+                        layoutRecords.push_back(dataItem);
+                    } else if (dataItem->isBased && !dataItem->typeName.empty()) {
+                        typedInstances.push_back(dataItem);
                     }
                 }
             }
         }
     }
 
-    // Pass 2: emit struct types, PhysicalStorageBuffer pointer types, and Private pointer variables.
-    for (const DataItemNode* dataItem : records) {
+    // Pass 2: emit struct types, PhysicalStorageBuffer pointer types, and Private pointer variables for standalone BASED records.
+    for (const DataItemNode* dataItem : layoutRecords) {
         BasedRecordInfo& info = basedRecords[dataItem->name];
         LayoutType lt = info.layout;
 
@@ -376,15 +380,29 @@ void Emitter::emitBasedRecords(const ProgramNode& program) {
         pointerBaseTypeIds[info.physPtrTypeId] = blockTypeId;
         typeToDataType[info.physPtrTypeId] = {BaseType::POINTER, 0, 0, 0, dataItem->name};
 
+        if (!dataItem->isTypedef) {
+            uint32_t varPtrTypeId = getOrCreatePointerType(info.physPtrTypeId, spirv::StorageClassPrivate);
+            uint32_t varId = allocateId();
+            emitOp(spirv::OpVariable, {varPtrTypeId, varId, (uint32_t)spirv::StorageClassPrivate});
+            emitOpName(varId, dataItem->name);
+            idStorageClasses[varId] = spirv::StorageClassPrivate;
+            info.varId = varId;
+        }
+
+        info.structTypeId = blockTypeId;
+        info.structEmitted = true;
+    }
+
+    // Pass 3: emit Private pointer variables for TYPE <typedef> BASED windows, sharing the typedef's SPIR-V types.
+    for (const DataItemNode* inst : typedInstances) {
+        BasedRecordInfo info = basedRecords.at(inst->typeName);
         uint32_t varPtrTypeId = getOrCreatePointerType(info.physPtrTypeId, spirv::StorageClassPrivate);
         uint32_t varId = allocateId();
         emitOp(spirv::OpVariable, {varPtrTypeId, varId, (uint32_t)spirv::StorageClassPrivate});
-        emitOpName(varId, dataItem->name);
+        emitOpName(varId, inst->name);
         idStorageClasses[varId] = spirv::StorageClassPrivate;
-
         info.varId = varId;
-        info.structTypeId = blockTypeId;
-        info.structEmitted = true;
+        basedRecords[inst->name] = info;
     }
 }
 
@@ -406,7 +424,7 @@ void Emitter::emitTypesAndConstants(const ProgramNode& program) {
                 
                 for (const auto& node : section->children) {
                     if (auto dataItem = dynamic_cast<DataItemNode*>(node.get())) {
-                        if (dataItem->isBased) continue;
+                        if (dataItem->isBased || dataItem->isTypedef) continue;
                         uint32_t typeId = getOrCreateType(dataItem->dataType);
                         spirv::StorageClass sc = spirv::StorageClassPrivate;
                         

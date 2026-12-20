@@ -12,6 +12,8 @@ void SemanticAnalyzer::analyze(const ProgramNode& program) {
     symbolTable.clear();
     requiredCapabilities.clear();
     basedRecords.clear();
+    typedefRecords.clear();
+    basedRecordTypes.clear();
     pointerItems.clear();
     inBasedRecord = false;
     shaderStage = program.shaderStage;
@@ -214,7 +216,21 @@ void SemanticAnalyzer::visitDataItem(const DataItemNode& item) {
         requiredCapabilities.insert(spirv::CapabilityRayQueryKHR);
     }
 
-    if (item.isBased) {
+    if (item.isTypedef) {
+        if (currentSection != SectionType::LINKAGE) {
+            error("TYPEDEF '" + item.name + "' must be declared in the LINKAGE SECTION.", item.line, item.column);
+        }
+        if (item.isBased) error("TYPEDEF '" + item.name + "' cannot also be BASED.", item.line, item.column);
+        if (!item.typeName.empty()) error("TYPEDEF '" + item.name + "' cannot have a TYPE clause.", item.line, item.column);
+        if (item.dataType.baseType != BaseType::UNKNOWN) error("TYPEDEF '" + item.name + "' cannot have a PIC or USAGE clause.", item.line, item.column);
+        if (item.initialValue) error("TYPEDEF '" + item.name + "' cannot have a VALUE clause.", item.line, item.column);
+        if (item.occursCount > 0 || item.isUnbounded) error("TYPEDEF '" + item.name + "' cannot have an OCCURS clause.", item.line, item.column);
+        if (item.isBuiltIn) error("TYPEDEF '" + item.name + "' cannot be a built-in.", item.line, item.column);
+        if (item.location != -1) error("TYPEDEF '" + item.name + "' cannot have a LOCATION.", item.line, item.column);
+        if (item.children.empty()) error("TYPEDEF '" + item.name + "' must have at least one subordinate field.", item.line, item.column);
+        requiredCapabilities.insert(spirv::CapabilityPhysicalStorageBufferAddresses);
+        typedefRecords[item.name] = &item;
+    } else if (item.isBased) {
         if (currentSection != SectionType::LINKAGE) {
             error("BASED record '" + item.name + "' must be declared in the LINKAGE SECTION.", item.line, item.column);
         }
@@ -225,11 +241,23 @@ void SemanticAnalyzer::visitDataItem(const DataItemNode& item) {
         if (item.occursCount > 0 || item.isUnbounded) error("BASED record '" + item.name + "' cannot have an OCCURS clause.", item.line, item.column);
         if (item.isBuiltIn) error("BASED record '" + item.name + "' cannot be a built-in.", item.line, item.column);
         if (item.location != -1) error("BASED record '" + item.name + "' cannot have a LOCATION.", item.line, item.column);
-        if (item.children.empty()) error("BASED record '" + item.name + "' must have at least one subordinate field.", item.line, item.column);
+        if (!item.typeName.empty()) {
+            if (!item.children.empty()) error("BASED record '" + item.name + "' with TYPE '" + item.typeName + "' cannot declare subordinate fields.", item.line, item.column);
+            if (item.layout != LayoutType::DEFAULT) error("BASED record '" + item.name + "' with TYPE '" + item.typeName + "' inherits its LAYOUT from the TYPEDEF.", item.line, item.column);
+            basedRecordTypes[item.name] = item.typeName;
+        } else {
+            if (item.children.empty()) error("BASED record '" + item.name + "' must have at least one subordinate field.", item.line, item.column);
+            basedRecordTypes[item.name] = item.name;
+        }
         requiredCapabilities.insert(spirv::CapabilityPhysicalStorageBufferAddresses);
         basedRecords[item.name] = &item;
-    } else if (item.layout != LayoutType::DEFAULT) {
-        error("LAYOUT IS on data item '" + item.name + "' is only valid on BASED records.", item.line, item.column);
+    } else {
+        if (!item.typeName.empty()) {
+            error("TYPE clause on '" + item.name + "' is only valid on BASED records.", item.line, item.column);
+        }
+        if (item.layout != LayoutType::DEFAULT) {
+            error("LAYOUT IS on data item '" + item.name + "' is only valid on BASED records or TYPEDEFs.", item.line, item.column);
+        }
     }
 
     if (item.isUnbounded && !inBasedRecord) {
@@ -261,7 +289,7 @@ void SemanticAnalyzer::visitDataItem(const DataItemNode& item) {
     
     if (item.isInput) sym.storageClass = spirv::StorageClassInput;
     else if (item.isOutput) sym.storageClass = spirv::StorageClassOutput;
-    else if (item.isBased || inBasedRecord) sym.storageClass = spirv::StorageClassPhysicalStorageBuffer;
+    else if (item.isBased || item.isTypedef || inBasedRecord) sym.storageClass = spirv::StorageClassPhysicalStorageBuffer;
     else if (currentSection == SectionType::WORKING_STORAGE) sym.storageClass = spirv::StorageClassPrivate;
     else if (currentSection == SectionType::LOCAL_STORAGE) sym.storageClass = spirv::StorageClassWorkgroup;
     else if (currentSection == SectionType::LINKAGE) sym.storageClass = spirv::StorageClassUniform; 
@@ -299,13 +327,14 @@ void SemanticAnalyzer::visitDataItem(const DataItemNode& item) {
     }
     
     bool prevInBased = inBasedRecord;
-    if (item.isBased) {
+    if (item.isBased || item.isTypedef) {
         inBasedRecord = true;
         for (size_t i = 0; i < item.children.size(); ++i) {
             const auto& child = item.children[i];
             if (child->isUnbounded) {
                 if (i + 1 != item.children.size()) {
-                    error("OCCURS UNBOUNDED TIMES field '" + child->name + "' must be the last member of BASED record '" + item.name + "'.", child->line, child->column);
+                    std::string kind = item.isTypedef ? "TYPEDEF" : "BASED record";
+                    error("OCCURS UNBOUNDED TIMES field '" + child->name + "' must be the last member of " + kind + " '" + item.name + "'.", child->line, child->column);
                 }
                 symbolTable[item.name].hasUnboundedMember = true;
             }
@@ -319,10 +348,32 @@ void SemanticAnalyzer::visitDataItem(const DataItemNode& item) {
     }
 }
 
+const DataItemNode* SemanticAnalyzer::getBasedLayoutNode(const std::string& recordName) const {
+    auto it = basedRecordTypes.find(recordName);
+    if (it == basedRecordTypes.end()) return nullptr;
+    const std::string& canonical = it->second;
+    if (typedefRecords.count(canonical)) return typedefRecords.at(canonical);
+    if (basedRecords.count(canonical)) return basedRecords.at(canonical);
+    return nullptr;
+}
+
 void SemanticAnalyzer::validatePointerTargets() {
+    for (const auto& [name, item] : basedRecords) {
+        if (!item->typeName.empty()) {
+            if (!typedefRecords.count(item->typeName)) {
+                error("BASED record '" + name + "' references unknown TYPEDEF '" + item->typeName + "'.", item->line, item->column);
+            }
+            symbolTable[name].hasUnboundedMember = symbolTable[item->typeName].hasUnboundedMember;
+        }
+    }
     for (const auto* item : pointerItems) {
-        if (!basedRecords.count(item->pointerTo)) {
-            error("POINTER item '" + item->name + "' targets '" + item->pointerTo + "', which is not a declared BASED record.", item->line, item->column);
+        bool validTypedef = typedefRecords.count(item->pointerTo) > 0;
+        bool validStandaloneBased = basedRecords.count(item->pointerTo) > 0 && basedRecords.at(item->pointerTo)->typeName.empty();
+        if (!validTypedef && !validStandaloneBased) {
+            if (basedRecords.count(item->pointerTo)) {
+                error("POINTER item '" + item->name + "' should target TYPEDEF '" + basedRecords.at(item->pointerTo)->typeName + "' rather than BASED instance '" + item->pointerTo + "'.", item->line, item->column);
+            }
+            error("POINTER item '" + item->name + "' targets '" + item->pointerTo + "', which is not a declared BASED record or TYPEDEF.", item->line, item->column);
         }
     }
 }
@@ -688,10 +739,11 @@ void SemanticAnalyzer::validateSetAddress(const SetAddressNode& setAddr) {
     if (!basedRecords.count(setAddr.recordName)) {
         error("SET ADDRESS OF target '" + setAddr.recordName + "' is not a declared BASED record.", setAddr.line, setAddr.column);
     }
+    const std::string& canonicalType = basedRecordTypes.at(setAddr.recordName);
     DataType exprType = getExpressionType(*setAddr.expr);
     if (setAddr.mode == SetAddressNode::Mode::ASSIGN) {
-        if (exprType.baseType != BaseType::POINTER || exprType.pointerTo != setAddr.recordName) {
-            error("SET ADDRESS OF '" + setAddr.recordName + "' requires a POINTER TO " + setAddr.recordName + ".", setAddr.line, setAddr.column);
+        if (exprType.baseType != BaseType::POINTER || exprType.pointerTo != canonicalType) {
+            error("SET ADDRESS OF '" + setAddr.recordName + "' requires a POINTER TO " + canonicalType + ".", setAddr.line, setAddr.column);
         }
     } else {
         if (symbolTable[setAddr.recordName].hasUnboundedMember) {
@@ -724,8 +776,8 @@ DataType SemanticAnalyzer::getExpressionType(const ExpressionNode& expr) {
         if (sym.type.baseType == BaseType::RAY_QUERY) {
             error("Ray query '" + ident->name + "' cannot be used as a value; use START, READ ... NEXT, CONFIRM, GENERATE, TERMINATE or INQUIRE.", 0, 0);
         }
-        if (sym.isBased) {
-            error("BASED record '" + ident->name + "' cannot be used as a value; use ADDRESS OF " + ident->name + " or qualify a member.", 0, 0);
+        if (sym.isBased || typedefRecords.count(ident->name)) {
+            error("BASED record or TYPEDEF '" + ident->name + "' cannot be used as a value; use ADDRESS OF <based-record> or qualify a member.", 0, 0);
         }
         if (ident->subscript) {
             if (sym.occursCount == 0) {
@@ -747,13 +799,13 @@ DataType SemanticAnalyzer::getExpressionType(const ExpressionNode& expr) {
         }
         DataType ptrType;
         ptrType.baseType = BaseType::POINTER;
-        ptrType.pointerTo = addr->recordName;
+        ptrType.pointerTo = basedRecordTypes.at(addr->recordName);
         return ptrType;
     }
     if (auto qident = dynamic_cast<const QualifiedIdentifierNode*>(&expr)) {
         if (auto parentIdent = dynamic_cast<const IdentifierNode*>(qident->parent.get())) {
             if (basedRecords.count(parentIdent->name)) {
-                const DataItemNode* rec = basedRecords.at(parentIdent->name);
+                const DataItemNode* rec = getBasedLayoutNode(parentIdent->name);
                 if (parentIdent->subscript) {
                     if (symbolTable[parentIdent->name].hasUnboundedMember) {
                         error("Cannot index BASED record '" + parentIdent->name + "' because it contains an OCCURS UNBOUNDED TIMES array.", parentIdent->line, parentIdent->column);

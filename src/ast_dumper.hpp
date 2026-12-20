@@ -99,6 +99,8 @@ public:
 
     void dumpDataItem(const DataItemNode& di) {
         indent(); std::cout << "DataItem: " << di.level << " " << di.name << " " << dataTypeToString(di.dataType);
+        if (di.isTypedef) std::cout << " TYPEDEF";
+        if (!di.typeName.empty()) std::cout << " TYPE " << di.typeName;
         if (di.isBased) std::cout << " BASED";
         if (di.occursCount > 0) std::cout << " OCCURS " << di.occursCount;
         if (di.isUnbounded) std::cout << " OCCURS UNBOUNDED";

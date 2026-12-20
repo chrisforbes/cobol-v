@@ -1,0 +1,64 @@
+; SPIR-V
+; Version: 1.0
+; Generator: Khronos; 0
+; Bound: 41
+; Schema: 0
+               OpCapability Shader
+               OpCapability PhysicalStorageBufferAddresses
+               OpExtension "SPV_KHR_physical_storage_buffer"
+          %2 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel PhysicalStorageBuffer64 GLSL450
+               OpEntryPoint GLCompute %1 "MAIN"
+               OpExecutionMode %1 LocalSize 1 1 1
+               OpDecorate %_struct_7 Block
+               OpMemberDecorate %_struct_7 0 Offset 0
+               OpMemberDecorate %_struct_7 1 Offset 8
+               OpDecorate %_struct_11 Block
+               OpMemberDecorate %_struct_11 0 Offset 0
+       %void = OpTypeVoid
+          %4 = OpTypeFunction %void
+        %int = OpTypeInt 32 1
+               OpTypeForwardPointer %_ptr_PhysicalStorageBuffer__struct_7 PhysicalStorageBuffer
+  %_struct_7 = OpTypeStruct %int %_ptr_PhysicalStorageBuffer__struct_7
+%_ptr_PhysicalStorageBuffer__struct_7 = OpTypePointer PhysicalStorageBuffer %_struct_7
+%_ptr_Private__ptr_PhysicalStorageBuffer__struct_7 = OpTypePointer Private %_ptr_PhysicalStorageBuffer__struct_7
+          %9 = OpVariable %_ptr_Private__ptr_PhysicalStorageBuffer__struct_7 Private
+         %10 = OpVariable %_ptr_Private__ptr_PhysicalStorageBuffer__struct_7 Private
+ %_struct_11 = OpTypeStruct %_ptr_PhysicalStorageBuffer__struct_7
+%_ptr_PushConstant__struct_11 = OpTypePointer PushConstant %_struct_11
+         %12 = OpVariable %_ptr_PushConstant__struct_11 PushConstant
+      %int_0 = OpConstant %int 0
+%_ptr_PushConstant__ptr_PhysicalStorageBuffer__struct_7 = OpTypePointer PushConstant %_ptr_PhysicalStorageBuffer__struct_7
+      %int_1 = OpConstant %int 1
+%_ptr_PhysicalStorageBuffer__ptr_PhysicalStorageBuffer__struct_7 = OpTypePointer PhysicalStorageBuffer %_ptr_PhysicalStorageBuffer__struct_7
+%_ptr_PhysicalStorageBuffer_int = OpTypePointer PhysicalStorageBuffer %int
+      %float = OpTypeFloat 32
+          %1 = OpFunction %void None %4
+         %14 = OpLabel
+         %17 = OpAccessChain %_ptr_PushConstant__ptr_PhysicalStorageBuffer__struct_7 %12 %int_0
+         %18 = OpLoad %_ptr_PhysicalStorageBuffer__struct_7 %17
+               OpStore %9 %18
+         %19 = OpLoad %_ptr_PhysicalStorageBuffer__struct_7 %9
+         %22 = OpAccessChain %_ptr_PhysicalStorageBuffer__ptr_PhysicalStorageBuffer__struct_7 %19 %int_1
+         %23 = OpLoad %_ptr_PhysicalStorageBuffer__struct_7 %22 Aligned 8
+               OpStore %10 %23
+         %24 = OpLoad %_ptr_PhysicalStorageBuffer__struct_7 %9
+         %26 = OpAccessChain %_ptr_PhysicalStorageBuffer_int %24 %int_0
+         %27 = OpLoad %int %26 Aligned 4
+         %28 = OpLoad %_ptr_PhysicalStorageBuffer__struct_7 %10
+         %29 = OpAccessChain %_ptr_PhysicalStorageBuffer_int %28 %int_0
+         %30 = OpLoad %int %29 Aligned 4
+         %32 = OpIAdd %int %27 %30
+         %33 = OpLoad %_ptr_PhysicalStorageBuffer__struct_7 %9
+         %34 = OpAccessChain %_ptr_PhysicalStorageBuffer_int %33 %int_0
+               OpStore %34 %32 Aligned 4
+         %35 = OpLoad %_ptr_PhysicalStorageBuffer__struct_7 %10
+         %36 = OpAccessChain %_ptr_PhysicalStorageBuffer__ptr_PhysicalStorageBuffer__struct_7 %35 %int_1
+         %37 = OpLoad %_ptr_PhysicalStorageBuffer__struct_7 %36 Aligned 8
+         %38 = OpLoad %_ptr_PhysicalStorageBuffer__struct_7 %9
+         %39 = OpAccessChain %_ptr_PhysicalStorageBuffer__ptr_PhysicalStorageBuffer__struct_7 %38 %int_1
+               OpStore %39 %37 Aligned 8
+         %40 = OpLoad %_ptr_PhysicalStorageBuffer__struct_7 %10
+               OpStore %9 %40
+               OpReturn
+               OpFunctionEnd

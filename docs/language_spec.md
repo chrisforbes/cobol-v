@@ -249,7 +249,16 @@ LINKAGE SECTION.
 ```
 
 - **`BASED`**: Declares a `01`-level record whose storage is backed by a 64-bit `PhysicalStorageBuffer` pointer (held in a `Private` variable). Optional `LAYOUT IS STD430 | STD140 | SCALAR` controls member alignment and offsets (default `STD430`).
-- **`USAGE IS POINTER TO <record>`**: Declares a 64-bit pointer to a `BASED` record. Valid inside `FILE SECTION` blocks (`ACCESS-PUSH`, `ACCESS-UNIFORM`, `ACCESS-STORAGE`), `WORKING-STORAGE SECTION`, and subordinate fields of `BASED` records (including self-referential linked structures via `OpTypeForwardPointer`).
+- **`IS TYPEDEF` & `TYPE <typedef> BASED`**: Defines a reusable `BASED` record layout without allocating a backing pointer variable, allowing multiple simultaneous `BASED` windows onto the same SPIR-V struct type:
+  ```cobol
+  LINKAGE SECTION.
+      01  NODE-T IS TYPEDEF.
+          05  RANK     PIC I.
+          05  NEXT-PTR USAGE IS POINTER TO NODE-T.
+      01  CURR-NODE TYPE NODE-T BASED.
+      01  NEXT-NODE TYPE NODE-T BASED.
+  ```
+- **`USAGE IS POINTER TO <record>`**: Declares a 64-bit pointer to a `BASED` record or `TYPEDEF`. Valid inside `FILE SECTION` blocks (`ACCESS-PUSH`, `ACCESS-UNIFORM`, `ACCESS-STORAGE`), `WORKING-STORAGE SECTION`, and subordinate fields of `BASED` records / `TYPEDEF`s (including self-referential linked structures via `OpTypeForwardPointer`).
 - **`OCCURS UNBOUNDED TIMES`**: Declares a runtime-sized array (`OpTypeRuntimeArray`) as the final subordinate field of a `BASED` record.
 - **`SET ADDRESS OF <record> TO <ptr-expr>`**: Binds a `BASED` record to a pointer value.
 - **`SET ADDRESS OF <record> UP BY <n>` / `DOWN BY <n>`**: Advances or retreats a fixed-size `BASED` record's pointer by `n` record strides (disallowed on records with `OCCURS UNBOUNDED TIMES`).
