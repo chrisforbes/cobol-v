@@ -163,7 +163,7 @@ if (WIN32)
         set(BDA_TREE_SPV "${CMAKE_CURRENT_BINARY_DIR}/bda_tree/tree_search.spv")
         set(BDA_TREE_VALIDATE "")
         if (SPIRV_VAL)
-            set(BDA_TREE_VALIDATE COMMAND "${SPIRV_VAL}" --target-env vulkan1.1)
+            set(BDA_TREE_VALIDATE COMMAND "${SPIRV_VAL}" --target-env vulkan1.2)
         endif()
         add_custom_command(
             OUTPUT "${BDA_TREE_SPV}"
