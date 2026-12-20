@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <regex>
 #include <functional>
+#include <optional>
 
 namespace cobolv {
 
@@ -100,6 +101,23 @@ static std::map<std::string, uint32_t> coreOps = {
     {"DERIVATIVE-X-FINE", 210}, {"DERIVATIVE-Y-FINE", 211}, {"TOTAL-DERIVATIVE-FINE", 212},
     {"DERIVATIVE-X-COARSE", 213}, {"DERIVATIVE-Y-COARSE", 214}, {"TOTAL-DERIVATIVE-COARSE", 215}
 };
+
+// If expr is a numeric literal under any number of unary +/- signs, returns the
+// literal token with the sign folded into its lexeme (e.g. -(5.0) -> "-5.0").
+static std::optional<Token> foldSignedNumber(const ExpressionNode& expr) {
+    bool negative = false;
+    const ExpressionNode* e = &expr;
+    while (auto unary = dynamic_cast<const UnaryExpressionNode*>(e)) {
+        if (unary->op == TokenType::MINUS) negative = !negative;
+        else if (unary->op != TokenType::PLUS) return std::nullopt;
+        e = unary->expr.get();
+    }
+    auto lit = dynamic_cast<const LiteralNode*>(e);
+    if (!lit || lit->token.type != TokenType::NUMBER) return std::nullopt;
+    Token folded = lit->token;
+    if (negative) folded.lexeme = "-" + folded.lexeme;
+    return folded;
+}
 
 spirv::Op Emitter::getProjectiveOp(spirv::Op baseOp, bool isProjective) {
     if (!isProjective) return baseOp;
@@ -2524,6 +2542,14 @@ uint32_t Emitter::emitBinaryExpression(const BinaryExpressionNode& binary, uint3
 }
 
 uint32_t Emitter::emitUnaryExpression(const UnaryExpressionNode& unary, uint32_t expectedTypeId) {
+    // Outside a function (VALUE initializers) only constants are allowed, so fold
+    // signed numeric literals instead of emitting a negate instruction.
+    if (!inFunctionBody) {
+        if (auto folded = foldSignedNumber(unary)) {
+            return getOrCreateConstant(LiteralNode(*folded), expectedTypeId);
+        }
+    }
+
     uint32_t innerId = emitExpression(*unary.expr);
     uint32_t resId = allocateId();
     uint32_t resTypeId = expectedTypeId ? expectedTypeId : getOrCreateBaseType(BaseType::BOOL);
@@ -2554,7 +2580,7 @@ uint32_t Emitter::emitVectorLiteral(const VectorLiteralNode& vec, uint32_t expec
     for (auto const& [key, id] : typeCache) { if (id == expectedTypeId) { size_t pos = key.find(","); BaseType bt = (BaseType)std::stoi(key.substr(0, pos)); baseTypeId = getOrCreateBaseType(bt); break; } }
     std::vector<uint32_t> elementIds;
     bool allConstant = true;
-    for (const auto& el : vec.elements) { if (!dynamic_cast<const LiteralNode*>(el.get())) allConstant = false; elementIds.push_back(emitExpression(*el, baseTypeId)); }
+    for (const auto& el : vec.elements) { if (!foldSignedNumber(*el)) allConstant = false; elementIds.push_back(emitExpression(*el, baseTypeId)); }
     uint32_t resId = allocateId();
     std::vector<uint32_t> operands = {expectedTypeId, resId};
     operands.insert(operands.end(), elementIds.begin(), elementIds.end());

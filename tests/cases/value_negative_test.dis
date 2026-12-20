@@ -1,0 +1,44 @@
+; SPIR-V
+; Version: 1.0
+; Generator: Khronos; 0
+; Bound: 33
+; Schema: 0
+               OpCapability Shader
+          %2 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %1 "MAIN"
+               OpExecutionMode %1 LocalSize 1 1 1
+       %void = OpTypeVoid
+          %4 = OpTypeFunction %void
+      %float = OpTypeFloat 32
+%_ptr_Private_float = OpTypePointer Private %float
+ %float_n2_5 = OpConstant %float -2.5
+          %6 = OpVariable %_ptr_Private_float Private %float_n2_5
+        %int = OpTypeInt 32 1
+%_ptr_Private_int = OpTypePointer Private %int
+     %int_n7 = OpConstant %int -7
+         %10 = OpVariable %_ptr_Private_int Private %int_n7
+      %int_7 = OpConstant %int 7
+         %13 = OpVariable %_ptr_Private_int Private %int_7
+  %float_1_5 = OpConstant %float 1.5
+         %15 = OpVariable %_ptr_Private_float Private %float_1_5
+    %v3float = OpTypeVector %float 3
+%_ptr_Private_v3float = OpTypePointer Private %v3float
+    %float_0 = OpConstant %float 0
+   %float_n1 = OpConstant %float -1
+   %float_n5 = OpConstant %float -5
+         %23 = OpConstantComposite %v3float %float_0 %float_n1 %float_n5
+         %18 = OpVariable %_ptr_Private_v3float Private %23
+      %v2int = OpTypeVector %int 2
+%_ptr_Private_v2int = OpTypePointer Private %v2int
+     %int_n3 = OpConstant %int -3
+      %int_4 = OpConstant %int 4
+         %29 = OpConstantComposite %v2int %int_n3 %int_4
+         %25 = OpVariable %_ptr_Private_v2int Private %29
+          %1 = OpFunction %void None %4
+         %30 = OpLabel
+         %31 = OpLoad %float %6
+         %32 = OpFNegate %float %31
+               OpStore %6 %32
+               OpReturn
+               OpFunctionEnd
