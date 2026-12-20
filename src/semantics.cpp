@@ -367,6 +367,7 @@ void SemanticAnalyzer::validatePointerTargets() {
         }
     }
     for (const auto* item : pointerItems) {
+        if (item->pointerTo.empty()) continue; // Untyped USAGE IS POINTER
         bool validTypedef = typedefRecords.count(item->pointerTo) > 0;
         bool validStandaloneBased = basedRecords.count(item->pointerTo) > 0 && basedRecords.at(item->pointerTo)->typeName.empty();
         if (!validTypedef && !validStandaloneBased) {
@@ -436,6 +437,10 @@ void SemanticAnalyzer::visitStatement(const StatementNode& stmt) {
     else if (auto comp = dynamic_cast<const ComputeNode*>(&stmt)) {
         DataType src = getExpressionType(*comp->expression);
         DataType dst = getExpressionType(*comp->destination);
+
+        if (src.baseType == BaseType::POINTER || dst.baseType == BaseType::POINTER) {
+            error("COMPUTE cannot be used with POINTER types; use MOVE or SET ADDRESS OF.", comp->line, comp->column);
+        }
 
         const ExpressionNode* dest = comp->destination.get();
         while (auto swiz = dynamic_cast<const SwizzleNode*>(dest)) dest = swiz->inner.get();
@@ -742,8 +747,8 @@ void SemanticAnalyzer::validateSetAddress(const SetAddressNode& setAddr) {
     const std::string& canonicalType = basedRecordTypes.at(setAddr.recordName);
     DataType exprType = getExpressionType(*setAddr.expr);
     if (setAddr.mode == SetAddressNode::Mode::ASSIGN) {
-        if (exprType.baseType != BaseType::POINTER || exprType.pointerTo != canonicalType) {
-            error("SET ADDRESS OF '" + setAddr.recordName + "' requires a POINTER TO " + canonicalType + ".", setAddr.line, setAddr.column);
+        if (exprType.baseType != BaseType::POINTER || (!exprType.pointerTo.empty() && exprType.pointerTo != canonicalType)) {
+            error("SET ADDRESS OF '" + setAddr.recordName + "' requires a POINTER TO " + canonicalType + ", an untyped POINTER, or NULL.", setAddr.line, setAddr.column);
         }
     } else {
         if (symbolTable[setAddr.recordName].hasUnboundedMember) {
@@ -801,6 +806,26 @@ DataType SemanticAnalyzer::getExpressionType(const ExpressionNode& expr) {
         ptrType.baseType = BaseType::POINTER;
         ptrType.pointerTo = basedRecordTypes.at(addr->recordName);
         return ptrType;
+    }
+    if (dynamic_cast<const NullLiteralNode*>(&expr)) {
+        requiredCapabilities.insert(spirv::CapabilityPhysicalStorageBufferAddresses);
+        requiredCapabilities.insert(spirv::CapabilityInt64);
+        return {BaseType::POINTER, 0, 0, 0, ""};
+    }
+    if (auto pcast = dynamic_cast<const PointerCastNode*>(&expr)) {
+        bool validTypedef = typedefRecords.count(pcast->targetName) > 0;
+        bool validStandaloneBased = basedRecords.count(pcast->targetName) > 0 && basedRecords.at(pcast->targetName)->typeName.empty();
+        if (!validTypedef && !validStandaloneBased) {
+            if (basedRecords.count(pcast->targetName)) {
+                error("POINTER-TO target should be TYPEDEF '" + basedRecords.at(pcast->targetName)->typeName + "' rather than BASED instance '" + pcast->targetName + "'.", pcast->line, pcast->column);
+            }
+            error("POINTER-TO target '" + pcast->targetName + "' is not a declared BASED record or TYPEDEF.", pcast->line, pcast->column);
+        }
+        DataType inner = getExpressionType(*pcast->expr);
+        if (inner.baseType != BaseType::POINTER) {
+            error("POINTER-TO requires a POINTER operand.", pcast->line, pcast->column);
+        }
+        return {BaseType::POINTER, 0, 0, 0, pcast->targetName};
     }
     if (auto qident = dynamic_cast<const QualifiedIdentifierNode*>(&expr)) {
         if (auto parentIdent = dynamic_cast<const IdentifierNode*>(qident->parent.get())) {
@@ -861,6 +886,9 @@ DataType SemanticAnalyzer::getExpressionType(const ExpressionNode& expr) {
     }
     if (auto swiz = dynamic_cast<const SwizzleNode*>(&expr)) {
         DataType varType = getExpressionType(*swiz->inner);
+        if (varType.baseType == BaseType::POINTER) {
+            error("Cannot swizzle a POINTER expression.", swiz->line, swiz->column);
+        }
         DataType resType = varType;
         resType.vectorSize = (int)swiz->components.size();
         if (resType.vectorSize == 1) resType.vectorSize = 0;
@@ -871,6 +899,9 @@ DataType SemanticAnalyzer::getExpressionType(const ExpressionNode& expr) {
         int totalSize = 0;
         for (const auto& el : vec->elements) {
             DataType et = getExpressionType(*el);
+            if (et.baseType == BaseType::POINTER) {
+                error("POINTER values cannot be elements of a vector literal.", vec->line, vec->column);
+            }
             if (res.baseType == BaseType::UNKNOWN) res.baseType = et.baseType;
             totalSize += (et.vectorSize == 0 ? 1 : et.vectorSize);
         }
@@ -878,8 +909,11 @@ DataType SemanticAnalyzer::getExpressionType(const ExpressionNode& expr) {
         return res;
     }
     if (auto unary = dynamic_cast<const UnaryExpressionNode*>(&expr)) {
-        if (unary->op == TokenType::NOT) return {BaseType::BOOL, 0, 0, 0};
         DataType inner = getExpressionType(*unary->expr);
+        if (inner.baseType == BaseType::POINTER) {
+            error("Unary operators cannot be applied to POINTER values.", unary->line, unary->column);
+        }
+        if (unary->op == TokenType::NOT) return {BaseType::BOOL, 0, 0, 0};
         if (unary->op == TokenType::BIT_NOT) {
             if (inner.baseType != BaseType::INT && inner.baseType != BaseType::UINT) {
                 error("BIT-NOT requires integer operand.", 0, 0);
@@ -921,11 +955,28 @@ DataType SemanticAnalyzer::getExpressionType(const ExpressionNode& expr) {
         return res;
     }
     if (auto binary = dynamic_cast<const BinaryExpressionNode*>(&expr)) {
+        DataType left = getExpressionType(*binary->left);
+        DataType right = getExpressionType(*binary->right);
+
+        if (left.baseType == BaseType::POINTER || right.baseType == BaseType::POINTER) {
+            bool isEq = (binary->op == TokenType::EQUALS || binary->op == TokenType::EQUAL ||
+                         binary->op == TokenType::NOT_EQUAL || binary->op == TokenType::NOT_EQUAL_SYM);
+            if (!isEq) {
+                error("Only equality (= and <>) comparisons are allowed on POINTER values.", binary->line, binary->column);
+            }
+            if (left.baseType != BaseType::POINTER || right.baseType != BaseType::POINTER) {
+                error("Cannot compare a POINTER value with a non-POINTER value.", binary->line, binary->column);
+            }
+            if (!left.pointerTo.empty() && !right.pointerTo.empty() && left.pointerTo != right.pointerTo) {
+                error("Cannot compare incompatible POINTER types (POINTER TO " + left.pointerTo + " vs POINTER TO " + right.pointerTo + "); use POINTER-TO to cast explicitly.", binary->line, binary->column);
+            }
+            requiredCapabilities.insert(spirv::CapabilityInt64);
+            return {BaseType::BOOL, 0, 0, 0};
+        }
+
         if (isRelational(binary->op) || binary->op == TokenType::AND || binary->op == TokenType::OR) {
             return {BaseType::BOOL, 0, 0, 0};
         }
-        DataType left = getExpressionType(*binary->left);
-        DataType right = getExpressionType(*binary->right);
 
         if (binary->op == TokenType::STAR) {
             // Matrix-Vector Multiplication
@@ -1033,9 +1084,8 @@ void SemanticAnalyzer::validateCall(const CallNode& call) {
 
 bool SemanticAnalyzer::areTypesCompatible(const DataType& source, const DataType& target) {
     if (source.baseType == BaseType::POINTER || target.baseType == BaseType::POINTER) {
-        return source.baseType == BaseType::POINTER &&
-               target.baseType == BaseType::POINTER &&
-               source.pointerTo == target.pointerTo;
+        if (source.baseType != BaseType::POINTER || target.baseType != BaseType::POINTER) return false;
+        return source.pointerTo == target.pointerTo || source.pointerTo.empty() || target.pointerTo.empty();
     }
     if (source.baseType != target.baseType) {
         // Allow INT and UINT to be compatible

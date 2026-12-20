@@ -97,6 +97,18 @@ public:
     AddressOfNode(std::string name) : recordName(std::move(name)) {}
 };
 
+class NullLiteralNode : public ExpressionNode {
+};
+
+// Explicit pointer reinterpretation: POINTER-TO(<target-record-or-typedef>, <ptr-expr>)
+class PointerCastNode : public ExpressionNode {
+public:
+    std::string targetName;
+    std::unique_ptr<ExpressionNode> expr;
+    PointerCastNode(std::string target, std::unique_ptr<ExpressionNode> e)
+        : targetName(std::move(target)), expr(std::move(e)) {}
+};
+
 class StatementNode : public AstNode {
 public:
     AstNodeType getType() const override { return AstNodeType::STATEMENT; }

@@ -192,6 +192,7 @@ void Emitter::emitInputOutputWithAdvancedTypes(const ProgramNode& program, const
 }
 
 uint32_t Emitter::getOrCreateBasedRecordPointerType(const std::string& recordName) {
+    if (recordName.empty()) return getOrCreateGenericPointerType();
     auto it = basedRecords.find(recordName);
     if (it == basedRecords.end()) {
         throw std::runtime_error("Internal Error: Unknown BASED record: " + recordName);
@@ -204,6 +205,39 @@ uint32_t Emitter::getOrCreateBasedRecordPointerType(const std::string& recordNam
     emitOp(spirv::OpTypeForwardPointer, {info.physPtrTypeId, (uint32_t)spirv::StorageClassPhysicalStorageBuffer});
     typeToDataType[info.physPtrTypeId] = {BaseType::POINTER, 0, 0, 0, recordName};
     return info.physPtrTypeId;
+}
+
+uint32_t Emitter::getOrCreateGenericPointerType() {
+    if (genericPtrTypeId != 0) return genericPtrTypeId;
+    uint32_t uintType = getOrCreateBaseType(BaseType::UINT);
+    uint32_t blockTypeId = allocateId();
+    emitOp(spirv::OpTypeStruct, {blockTypeId, uintType});
+    emitOp(spirv::OpDecorate, {blockTypeId, (uint32_t)spirv::DecorationBlock});
+    emitOp(spirv::OpMemberDecorate, {blockTypeId, 0, (uint32_t)spirv::DecorationOffset, 0});
+    blockDecs[blockTypeId] = spirv::DecorationBlock;
+    emitOpName(blockTypeId, "_GenericPointerBlock");
+
+    genericPtrTypeId = allocateId();
+    emitOp(spirv::OpTypePointer, {genericPtrTypeId, (uint32_t)spirv::StorageClassPhysicalStorageBuffer, blockTypeId});
+    std::string ptrKey = std::to_string(blockTypeId) + "_" + std::to_string((int)spirv::StorageClassPhysicalStorageBuffer);
+    typeCache[ptrKey] = genericPtrTypeId;
+    pointerBaseTypeIds[genericPtrTypeId] = blockTypeId;
+    typeToDataType[genericPtrTypeId] = {BaseType::POINTER, 0, 0, 0, ""};
+    return genericPtrTypeId;
+}
+
+uint32_t Emitter::getOrCreateNullConstant(uint32_t ptrTypeId) {
+    uint32_t zeroId = getOrCreateUint64Constant(0);
+    uint32_t id = allocateId();
+    emitOp(spirv::OpConvertUToPtr, {ptrTypeId, id, zeroId});
+    return id;
+}
+
+uint32_t Emitter::emitPointerBitcast(uint32_t valId, uint32_t srcTypeId, uint32_t dstTypeId) {
+    if (dstTypeId == 0 || srcTypeId == dstTypeId) return valId;
+    uint32_t resId = allocateId();
+    emitOp(spirv::OpBitcast, {dstTypeId, resId, valId});
+    return resId;
 }
 
 uint32_t Emitter::getOrCreateUint64Type() {

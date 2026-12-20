@@ -55,7 +55,7 @@ private:
             case BaseType::UINT: s = "UINT"; break;
             case BaseType::BOOL: s = "BOOL"; break;
             case BaseType::RAY_QUERY: s = "RAY-QUERY"; break;
-            case BaseType::POINTER: s = "POINTER(" + dt.pointerTo + ")"; break;
+            case BaseType::POINTER: s = dt.pointerTo.empty() ? "POINTER" : ("POINTER(" + dt.pointerTo + ")"); break;
             default: s = "UNKNOWN"; break;
         }
         if (dt.vectorSize > 0) s += "V" + std::to_string(dt.vectorSize);

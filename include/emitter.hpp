@@ -80,6 +80,7 @@ private:
     bool usesPhysicalStorageBuffer = false;
     uint32_t accelStructTypeId = 0;
     uint32_t uint64TypeId = 0;
+    uint32_t genericPtrTypeId = 0;
 
     uint32_t allocateId();
     void emitOp(spirv::Op op, const std::vector<uint32_t>& operands = {});
@@ -177,6 +178,9 @@ private:
     uint32_t getOrCreateSampledImageType(uint32_t imageTypeId);
     uint32_t getOrCreateDebugType(uint32_t typeId);
     uint32_t getOrCreateBasedRecordPointerType(const std::string& recordName);
+    uint32_t getOrCreateGenericPointerType();
+    uint32_t getOrCreateNullConstant(uint32_t ptrTypeId);
+    uint32_t emitPointerBitcast(uint32_t valId, uint32_t srcTypeId, uint32_t dstTypeId);
     uint32_t getOrCreateUint64Type();
     uint32_t getOrCreateUint64Constant(uint64_t value);
     uint32_t emitAdvanceBasedPointer(const std::string& recordName, uint32_t basePtrId, uint32_t offsetId, uint32_t offsetTypeId, bool negate);

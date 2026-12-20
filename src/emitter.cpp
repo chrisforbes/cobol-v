@@ -72,6 +72,7 @@ std::vector<uint32_t> Emitter::emit(const ProgramNode& program, const std::set<s
     globalVariableIds.clear();
     accelStructTypeId = 0;
     uint64TypeId = 0;
+    genericPtrTypeId = 0;
 
     currentStream = &capabilityStream;
     currentCapabilities = capabilities;
@@ -295,6 +296,7 @@ void Emitter::emitOp(spirv::Op op, const std::vector<uint32_t>& operands) {
         case spirv::OpConstantComposite:
         case spirv::OpConstantTrue:
         case spirv::OpConstantFalse:
+        case spirv::OpConstantNull:
             target = &typeStream;
             break;
         case spirv::OpVariable:

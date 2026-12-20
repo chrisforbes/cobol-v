@@ -18,7 +18,7 @@ class AstDumper {
             case BaseType::UINT: s = "UINT"; break;
             case BaseType::BOOL: s = "BOOL"; break;
             case BaseType::RAY_QUERY: s = "RAY-QUERY"; break;
-            case BaseType::POINTER: s = "POINTER TO " + dt.pointerTo; break;
+            case BaseType::POINTER: s = dt.pointerTo.empty() ? "POINTER" : ("POINTER TO " + dt.pointerTo); break;
             default: s = "UNKNOWN"; break;
         }
         if (dt.vectorSize > 0) s += "V(" + std::to_string(dt.vectorSize) + ")";
@@ -348,6 +348,13 @@ public:
             indentLevel--;
         } else if (auto addr = dynamic_cast<const AddressOfNode*>(&expr)) {
             indent(); std::cout << "AddressOf: " << addr->recordName << "\n";
+        } else if (dynamic_cast<const NullLiteralNode*>(&expr)) {
+            indent(); std::cout << "NullLiteral\n";
+        } else if (auto pcast = dynamic_cast<const PointerCastNode*>(&expr)) {
+            indent(); std::cout << "PointerCast: " << pcast->targetName << "\n";
+            indentLevel++;
+            dumpExpression(*pcast->expr);
+            indentLevel--;
         } else {
             indent(); std::cout << "Expression (Other)\n";
         }

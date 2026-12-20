@@ -457,12 +457,13 @@ std::unique_ptr<DataItemNode> Parser::parseDataItem() {
             if (hasPic) {
                 throw std::runtime_error("POINTER item '" + item->name + "' cannot have a PIC clause (line " + std::to_string(levelToken.line) + ")");
             }
-            consume(TokenType::TO, "Expected TO after USAGE IS POINTER");
-            std::string target = consumeIdentifier("Expected target record name after POINTER TO").lexeme;
             item->isPointer = true;
-            item->pointerTo = target;
             item->dataType.baseType = BaseType::POINTER;
-            item->dataType.pointerTo = target;
+            if (match(TokenType::TO)) {
+                std::string target = consumeIdentifier("Expected target record name after POINTER TO").lexeme;
+                item->pointerTo = target;
+                item->dataType.pointerTo = target;
+            }
         } else {
             throw std::runtime_error("Expected RAY-QUERY or POINTER after USAGE IS (line " + std::to_string(peek().line) + ", column " + std::to_string(peek().column) + ")");
         }
@@ -1123,6 +1124,27 @@ std::unique_ptr<ExpressionNode> Parser::parsePrimary() {
         consume(TokenType::OF, "Expected OF after ADDRESS");
         std::string recName = consumeIdentifier("Expected BASED record name after ADDRESS OF").lexeme;
         return std::make_unique<AddressOfNode>(recName);
+    }
+
+    if (checkContextual("NULL") || checkContextual("NULLS")) {
+        Token t = advance();
+        auto node = std::make_unique<NullLiteralNode>();
+        node->line = t.line;
+        node->column = t.column;
+        return node;
+    }
+
+    if (checkContextual("POINTER-TO")) {
+        Token t = advance();
+        consume(TokenType::LPAREN, "Expected '(' after POINTER-TO");
+        std::string target = consumeIdentifier("Expected target BASED record or TYPEDEF name in POINTER-TO").lexeme;
+        consume(TokenType::COMMA, "Expected ',' after target name in POINTER-TO");
+        auto inner = parseExpression();
+        consume(TokenType::RPAREN, "Expected ')' after POINTER-TO expression");
+        auto node = std::make_unique<PointerCastNode>(target, std::move(inner));
+        node->line = t.line;
+        node->column = t.column;
+        return node;
     }
 
     if (checkIdentifier()) {
