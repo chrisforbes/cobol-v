@@ -2395,11 +2395,15 @@ uint32_t Emitter::getExpressionType(const ExpressionNode& expr) {
         return getOrCreateType(subType);
     }
     if (auto vec = dynamic_cast<const VectorLiteralNode*>(&expr)) {
-        uint32_t baseType = getExpressionType(*vec->elements[0]);
-        DataType type = {BaseType::UNKNOWN, (int)vec->elements.size(), 0, 0};
-        uint32_t floatBase = getOrCreateBaseType(BaseType::FLOAT);
-        if (baseType == floatBase) type.baseType = BaseType::FLOAT;
-        else type.baseType = BaseType::INT;
+        // Vector elements are flattened, as in GLSL's vec4(v3, 1.0); the component type
+        // comes from the first element.
+        DataType type = {BaseType::UNKNOWN, 0, 0, 0};
+        for (const auto& el : vec->elements) {
+            uint32_t elTypeId = getExpressionType(*el);
+            DataType et = typeToDataType.count(elTypeId) ? typeToDataType.at(elTypeId) : DataType{BaseType::FLOAT, 0, 0, 0};
+            if (type.baseType == BaseType::UNKNOWN) type.baseType = et.baseType;
+            type.vectorSize += et.vectorSize == 0 ? 1 : et.vectorSize;
+        }
         return getOrCreateType(type);
     }
     if (auto binary = dynamic_cast<const BinaryExpressionNode*>(&expr)) {
@@ -2612,7 +2616,16 @@ uint32_t Emitter::emitVectorLiteral(const VectorLiteralNode& vec, uint32_t expec
     for (auto const& [key, id] : typeCache) { if (id == expectedTypeId) { size_t pos = key.find(","); BaseType bt = (BaseType)std::stoi(key.substr(0, pos)); baseTypeId = getOrCreateBaseType(bt); break; } }
     std::vector<uint32_t> elementIds;
     bool allConstant = true;
-    for (const auto& el : vec.elements) { if (!foldSignedNumber(*el)) allConstant = false; elementIds.push_back(emitExpression(*el, baseTypeId)); }
+    for (const auto& el : vec.elements) {
+        if (!foldSignedNumber(*el)) allConstant = false;
+        // A vector element keeps its width but takes the literal's component type.
+        uint32_t elTypeId = getExpressionType(*el);
+        uint32_t elExpectedId = baseTypeId;
+        if (typeToDataType.count(elTypeId) && typeToDataType.count(baseTypeId) && typeToDataType.at(elTypeId).vectorSize > 0) {
+            elExpectedId = getOrCreateType({typeToDataType.at(baseTypeId).baseType, typeToDataType.at(elTypeId).vectorSize, 0, 0});
+        }
+        elementIds.push_back(emitExpression(*el, elExpectedId));
+    }
     uint32_t resId = allocateId();
     std::vector<uint32_t> operands = {expectedTypeId, resId};
     operands.insert(operands.end(), elementIds.begin(), elementIds.end());

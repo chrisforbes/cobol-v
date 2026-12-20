@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.0
 ; Generator: Khronos; 0
-; Bound: 21
+; Bound: 20
 ; Schema: 0
                OpCapability Shader
           %2 = OpExtInstImport "GLSL.std.450"
@@ -20,15 +20,14 @@
 %_ptr_Private_v2int = OpTypePointer Private %v2int
          %10 = OpVariable %_ptr_Private_v2int Private
       %int_0 = OpConstant %int 0
-      %float = OpTypeFloat 32
 %_ptr_Image_int = OpTypePointer Image %int
       %int_1 = OpConstant %int 1
           %1 = OpFunction %void None %8
          %12 = OpLabel
          %14 = OpCompositeConstruct %v2int %int_0 %int_0
                OpStore %10 %14
-         %16 = OpLoad %v2int %10
-         %18 = OpImageTexelPointer %_ptr_Image_int %3 %16 %int_0
-         %20 = OpAtomicIAdd %int %18 %int_1 %int_0 %int_1
+         %15 = OpLoad %v2int %10
+         %17 = OpImageTexelPointer %_ptr_Image_int %3 %15 %int_0
+         %19 = OpAtomicIAdd %int %17 %int_1 %int_0 %int_1
                OpReturn
                OpFunctionEnd

@@ -1,0 +1,17 @@
+*> Vector elements of a vector literal are spliced in, as in GLSL vec4(v, 1.0).
+IDENTIFICATION DIVISION.
+PROGRAM-ID. VECTOR-LITERAL-SPLICE-TEST.
+DATA DIVISION.
+WORKING-STORAGE SECTION.
+    01 RGB PIC V(3) VALUE (0.25, 0.5, 0.75).
+    01 UV PIC V(2) VALUE (0.0, 1.0).
+    01 CELL PIC IV(2) VALUE (3, 4).
+    01 COLOR PIC V(4).
+    01 ICOORD PIC IV(3).
+PROCEDURE DIVISION.
+    MAIN-LOGIC.
+        MOVE (RGB, 1.0) TO COLOR.
+        MOVE (0.5, UV, 0.5) TO COLOR.
+        MOVE (UV, X Y OF RGB) TO COLOR.
+        MOVE (CELL, 7) TO ICOORD.
+        GOBACK.
