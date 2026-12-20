@@ -59,6 +59,11 @@ bool SemanticAnalyzer::containsGoBack(const std::vector<std::unique_ptr<Statemen
         if (dynamic_cast<const GoBackNode*>(stmt.get())) return true;
         if (auto ifStmt = dynamic_cast<const IfStatementNode*>(stmt.get())) {
             if (containsGoBack(ifStmt->thenBranch) || containsGoBack(ifStmt->elseBranch)) return true;
+        } else if (auto evalStmt = dynamic_cast<const EvaluateStatementNode*>(stmt.get())) {
+            for (const auto& c : evalStmt->cases) {
+                if (containsGoBack(c.body)) return true;
+            }
+            if (containsGoBack(evalStmt->otherBranch)) return true;
         } else if (auto perf = dynamic_cast<const PerformStatementNode*>(stmt.get())) {
             if (containsGoBack(perf->body)) return true;
         } else if (auto rqRead = dynamic_cast<const RayQueryReadNode*>(stmt.get())) {
@@ -80,6 +85,12 @@ void SemanticAnalyzer::validatePerformGraph() {
             if (!stmt) continue;
             bool found = dynamic_cast<const GoBackNode*>(stmt) != nullptr;
             if (auto ifStmt = dynamic_cast<const IfStatementNode*>(stmt)) found = containsGoBack(ifStmt->thenBranch) || containsGoBack(ifStmt->elseBranch);
+            else if (auto evalStmt = dynamic_cast<const EvaluateStatementNode*>(stmt)) {
+                for (const auto& c : evalStmt->cases) {
+                    if (containsGoBack(c.body)) { found = true; break; }
+                }
+                if (!found) found = containsGoBack(evalStmt->otherBranch);
+            }
             else if (auto perf = dynamic_cast<const PerformStatementNode*>(stmt)) found = containsGoBack(perf->body);
             else if (auto rqRead = dynamic_cast<const RayQueryReadNode*>(stmt)) found = containsGoBack(rqRead->atEnd) || containsGoBack(rqRead->notAtEnd);
             if (found) {
@@ -391,6 +402,23 @@ void SemanticAnalyzer::visitStatement(const StatementNode& stmt) {
         }
         for (const auto& s : ifStmt->thenBranch) visitStatement(*s);
         for (const auto& s : ifStmt->elseBranch) visitStatement(*s);
+    }
+    else if (auto evalStmt = dynamic_cast<const EvaluateStatementNode*>(&stmt)) {
+        auto selType = getExpressionType(*evalStmt->selector);
+        if ((selType.baseType != BaseType::INT && selType.baseType != BaseType::UINT) ||
+            selType.vectorSize != 0 || selType.matrixRows != 0) {
+            error("EVALUATE selector must be a scalar integer (INT or UINT).", evalStmt->line, evalStmt->column);
+        }
+        std::set<int64_t> seenValues;
+        for (const auto& c : evalStmt->cases) {
+            for (int64_t v : c.values) {
+                if (!seenValues.insert(v).second) {
+                    error("Duplicate WHEN value " + std::to_string(v) + " in EVALUATE statement.", evalStmt->line, evalStmt->column);
+                }
+            }
+            for (const auto& s : c.body) visitStatement(*s);
+        }
+        for (const auto& s : evalStmt->otherBranch) visitStatement(*s);
     }
     else if (auto call = dynamic_cast<const PerformParagraphNode*>(&stmt)) {
         if (!paragraphs.count(call->paragraphName)) {
@@ -948,6 +976,14 @@ DataType SemanticAnalyzer::getExpressionType(const ExpressionNode& expr) {
             case TokenType::UINT_TO_INT:
                 if (inner.baseType != BaseType::UINT) error("UINT-TO-INT requires uint operand.", 0, 0);
                 res.baseType = BaseType::INT;
+                break;
+            case TokenType::FLOAT_TO_BITS:
+                if (inner.baseType != BaseType::FLOAT) error("FLOAT-TO-BITS requires float operand.", 0, 0);
+                res.baseType = BaseType::UINT;
+                break;
+            case TokenType::BITS_TO_FLOAT:
+                if (inner.baseType != BaseType::UINT && inner.baseType != BaseType::INT) error("BITS-TO-FLOAT requires int or uint operand.", 0, 0);
+                res.baseType = BaseType::FLOAT;
                 break;
             default:
                 break;

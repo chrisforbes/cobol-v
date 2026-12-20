@@ -600,6 +600,9 @@ std::unique_ptr<StatementNode> Parser::parseStatement() {
     else if (check(TokenType::IF)) {
         node = parseIfStatement();
     }
+    else if (check(TokenType::EVALUATE)) {
+        node = parseEvaluateStatement();
+    }
     else if (check(TokenType::PERFORM)) {
         node = parsePerformStatement();
     }
@@ -747,6 +750,62 @@ std::unique_ptr<StatementNode> Parser::parseIfStatement() {
         match(TokenType::PERIOD);
     }
 
+    return node;
+}
+
+std::unique_ptr<StatementNode> Parser::parseEvaluateStatement() {
+    consume(TokenType::EVALUATE, "Expected EVALUATE");
+    auto node = std::make_unique<EvaluateStatementNode>();
+    node->selector = parseExpression();
+
+    while (!isAtEnd() && !check(TokenType::END_EVALUATE) && !check(TokenType::DIVISION) && !check(TokenType::SECTION)) {
+        if (!match(TokenType::WHEN)) {
+            throw std::runtime_error("Expected WHEN or END-EVALUATE in EVALUATE statement (line " + std::to_string(peek().line) + ")");
+        }
+        if (checkContextual("OTHER")) {
+            advance();
+            if (node->hasOther) {
+                throw std::runtime_error("Duplicate WHEN OTHER in EVALUATE statement (line " + std::to_string(previous().line) + ")");
+            }
+            node->hasOther = true;
+            while (!isAtEnd() && !check(TokenType::WHEN) && !check(TokenType::END_EVALUATE) && !check(TokenType::DIVISION) && !check(TokenType::SECTION)) {
+                auto stmt = parseStatement();
+                if (stmt) {
+                    node->otherBranch.push_back(std::move(stmt));
+                    match(TokenType::PERIOD);
+                } else break;
+            }
+        } else {
+            EvaluateCase c;
+            auto parseCaseInt = [&]() -> int64_t {
+                bool neg = match(TokenType::MINUS);
+                if (!neg) match(TokenType::PLUS);
+                Token num = consume(TokenType::NUMBER, "Expected integer literal after WHEN in EVALUATE");
+                if (num.lexeme.find('.') != std::string::npos) {
+                    throw std::runtime_error("EVALUATE WHEN label must be an integer literal, got '" + num.lexeme + "' (line " + std::to_string(num.line) + ")");
+                }
+                int64_t v = std::stoll(num.lexeme);
+                return neg ? -v : v;
+            };
+            c.values.push_back(parseCaseInt());
+            while (check(TokenType::WHEN) && !(current + 1 < tokens.size() && tokens[current + 1].type == TokenType::IDENTIFIER && tokens[current + 1].lexeme == "OTHER")) {
+                if (!c.body.empty()) break;
+                advance(); // consume WHEN
+                c.values.push_back(parseCaseInt());
+            }
+            while (!isAtEnd() && !check(TokenType::WHEN) && !check(TokenType::END_EVALUATE) && !check(TokenType::DIVISION) && !check(TokenType::SECTION)) {
+                auto stmt = parseStatement();
+                if (stmt) {
+                    c.body.push_back(std::move(stmt));
+                    match(TokenType::PERIOD);
+                } else break;
+            }
+            node->cases.push_back(std::move(c));
+        }
+    }
+
+    consume(TokenType::END_EVALUATE, "Expected END-EVALUATE");
+    match(TokenType::PERIOD);
     return node;
 }
 
@@ -1062,7 +1121,7 @@ std::unique_ptr<ExpressionNode> Parser::parseAddition() {
 
 std::unique_ptr<ExpressionNode> Parser::parseMultiplication() {
     auto expr = parseUnary();
-    while (match(TokenType::STAR) || match(TokenType::SLASH)) {
+    while (match(TokenType::STAR) || match(TokenType::SLASH) || match(TokenType::MOD)) {
         TokenType op = previous().type;
         auto right = parseUnary();
         expr = std::make_unique<BinaryExpressionNode>(std::move(expr), op, std::move(right));
@@ -1112,7 +1171,8 @@ std::unique_ptr<ExpressionNode> Parser::parsePrimary() {
 
     if (match(TokenType::FLOAT_TO_INT) || match(TokenType::FLOAT_TO_UINT) || 
         match(TokenType::INT_TO_FLOAT) || match(TokenType::UINT_TO_FLOAT) ||
-        match(TokenType::INT_TO_UINT) || match(TokenType::UINT_TO_INT)) {
+        match(TokenType::INT_TO_UINT) || match(TokenType::UINT_TO_INT) ||
+        match(TokenType::FLOAT_TO_BITS) || match(TokenType::BITS_TO_FLOAT)) {
         TokenType convType = previous().type;
         consume(TokenType::LPAREN, "Expected '(' after conversion operator");
         auto inner = parseExpression();

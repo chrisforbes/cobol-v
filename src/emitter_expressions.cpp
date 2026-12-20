@@ -359,6 +359,8 @@ uint32_t Emitter::getExpressionType(const ExpressionNode& expr) {
                 case TokenType::UINT_TO_FLOAT: dt.baseType = BaseType::FLOAT; break;
                 case TokenType::INT_TO_UINT: dt.baseType = BaseType::UINT; break;
                 case TokenType::UINT_TO_INT: dt.baseType = BaseType::INT; break;
+                case TokenType::FLOAT_TO_BITS: dt.baseType = BaseType::UINT; break;
+                case TokenType::BITS_TO_FLOAT: dt.baseType = BaseType::FLOAT; break;
                 default: break;
             }
             return getOrCreateType(dt);
@@ -468,6 +470,11 @@ uint32_t Emitter::emitBinaryExpression(const BinaryExpressionNode& binary, uint3
         case TokenType::MINUS: opCode = isFloat ? spirv::OpFSub : spirv::OpISub; break;
         case TokenType::STAR: opCode = isFloat ? spirv::OpFMul : spirv::OpIMul; break;
         case TokenType::SLASH: opCode = isFloat ? spirv::OpFDiv : spirv::OpSDiv; break;
+        case TokenType::MOD: {
+            bool isUint = typeToDataType.count(leftTypeId) && typeToDataType.at(leftTypeId).baseType == BaseType::UINT;
+            opCode = isFloat ? spirv::OpFRem : (isUint ? spirv::OpUMod : spirv::OpSRem);
+            break;
+        }
         case TokenType::EQUALS:
         case TokenType::EQUAL:
             opCode = isFloat ? spirv::OpFOrdEqual : spirv::OpIEqual; break;
@@ -647,6 +654,14 @@ uint32_t Emitter::emitConversion(const ConversionNode& conv) {
             break;
         case TokenType::UINT_TO_INT:
             resDT.baseType = BaseType::INT;
+            op = spirv::OpBitcast;
+            break;
+        case TokenType::FLOAT_TO_BITS:
+            resDT.baseType = BaseType::UINT;
+            op = spirv::OpBitcast;
+            break;
+        case TokenType::BITS_TO_FLOAT:
+            resDT.baseType = BaseType::FLOAT;
             op = spirv::OpBitcast;
             break;
         default:

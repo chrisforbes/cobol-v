@@ -1,0 +1,53 @@
+; SPIR-V
+; Version: 1.0
+; Generator: Khronos; 0
+; Bound: 39
+; Schema: 0
+               OpCapability Shader
+          %2 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %1 "MAIN"
+               OpExecutionMode %1 LocalSize 1 1 1
+       %void = OpTypeVoid
+          %4 = OpTypeFunction %void
+      %float = OpTypeFloat 32
+%_ptr_Private_float = OpTypePointer Private %float
+  %float_1_5 = OpConstant %float 1.5
+          %6 = OpVariable %_ptr_Private_float Private %float_1_5
+       %uint = OpTypeInt 32 0
+%_ptr_Private_uint = OpTypePointer Private %uint
+     %uint_0 = OpConstant %uint 0
+         %10 = OpVariable %_ptr_Private_uint Private %uint_0
+    %float_0 = OpConstant %float 0
+         %13 = OpVariable %_ptr_Private_float Private %float_0
+        %int = OpTypeInt 32 1
+%_ptr_Private_int = OpTypePointer Private %int
+     %int_17 = OpConstant %int 17
+         %16 = OpVariable %_ptr_Private_int Private %int_17
+      %int_5 = OpConstant %int 5
+         %19 = OpVariable %_ptr_Private_int Private %int_5
+      %int_0 = OpConstant %int 0
+         %21 = OpVariable %_ptr_Private_int Private %int_0
+    %uint_17 = OpConstant %uint 17
+         %23 = OpVariable %_ptr_Private_uint Private %uint_17
+     %uint_5 = OpConstant %uint 5
+         %25 = OpVariable %_ptr_Private_uint Private %uint_5
+         %27 = OpVariable %_ptr_Private_uint Private %uint_0
+          %1 = OpFunction %void None %4
+         %28 = OpLabel
+         %29 = OpLoad %float %6
+         %30 = OpBitcast %uint %29
+               OpStore %10 %30
+         %31 = OpLoad %uint %10
+         %32 = OpBitcast %float %31
+               OpStore %13 %32
+         %33 = OpLoad %int %16
+         %34 = OpLoad %int %19
+         %35 = OpSRem %int %33 %34
+               OpStore %21 %35
+         %36 = OpLoad %uint %23
+         %37 = OpLoad %uint %25
+         %38 = OpUMod %uint %36 %37
+               OpStore %27 %38
+               OpReturn
+               OpFunctionEnd

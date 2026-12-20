@@ -192,6 +192,7 @@ private:
     uint32_t emitExpression(const ExpressionNode& expr, uint32_t targetTypeId = 0, bool wantAddress = false);
     void emitStatement(const StatementNode& stmt);
     void emitIfStatement(const IfStatementNode& node);
+    void emitEvaluateStatement(const EvaluateStatementNode& node);
     void emitPerformStatement(const PerformStatementNode& node);
     void emitMove(const ExpressionNode* sourceExpr, const ExpressionNode* destExpr);
     void emitSetAddress(const SetAddressNode* setAddr);
