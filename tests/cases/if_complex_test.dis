@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.0
 ; Generator: Khronos; 0
-; Bound: 32
+; Bound: 31
 ; Schema: 0
                OpCapability Shader
           %2 = OpExtInstImport "GLSL.std.450"
@@ -18,7 +18,6 @@
           %9 = OpVariable %_ptr_Private_float Private %float_2
          %11 = OpVariable %_ptr_Private_float Private
        %bool = OpTypeBool
-        %int = OpTypeInt 32 1
     %float_3 = OpConstant %float 3
     %float_4 = OpConstant %float 4
     %float_5 = OpConstant %float 5
@@ -26,31 +25,31 @@
          %12 = OpLabel
          %14 = OpLoad %float %6
          %15 = OpLoad %float %9
-         %17 = OpFOrdLessThan %bool %14 %15
-               OpSelectionMerge %19 None
-               OpBranchConditional %17 %18 %19
-         %18 = OpLabel
+         %16 = OpFOrdLessThan %bool %14 %15
+               OpSelectionMerge %18 None
+               OpBranchConditional %16 %17 %18
+         %17 = OpLabel
                OpStore %11 %float_1
                OpStore %11 %float_2
-               OpBranch %19
-         %19 = OpLabel
+               OpBranch %18
+         %18 = OpLabel
                OpStore %11 %float_3
-         %21 = OpLoad %float %6
-         %22 = OpLoad %float %9
-         %23 = OpFOrdLessThan %bool %21 %22
-               OpSelectionMerge %25 None
-               OpBranchConditional %23 %24 %25
-         %24 = OpLabel
-         %26 = OpLoad %float %6
-         %27 = OpFOrdEqual %bool %26 %float_1
-               OpSelectionMerge %29 None
-               OpBranchConditional %27 %28 %29
-         %28 = OpLabel
+         %20 = OpLoad %float %6
+         %21 = OpLoad %float %9
+         %22 = OpFOrdLessThan %bool %20 %21
+               OpSelectionMerge %24 None
+               OpBranchConditional %22 %23 %24
+         %23 = OpLabel
+         %25 = OpLoad %float %6
+         %26 = OpFOrdEqual %bool %25 %float_1
+               OpSelectionMerge %28 None
+               OpBranchConditional %26 %27 %28
+         %27 = OpLabel
                OpStore %11 %float_4
-               OpBranch %29
-         %29 = OpLabel
-               OpBranch %25
-         %25 = OpLabel
+               OpBranch %28
+         %28 = OpLabel
+               OpBranch %24
+         %24 = OpLabel
                OpStore %11 %float_5
                OpReturn
                OpFunctionEnd

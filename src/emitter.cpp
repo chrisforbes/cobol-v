@@ -2424,7 +2424,15 @@ uint32_t Emitter::getExpressionType(const ExpressionNode& expr) {
                 return getOrCreateType({leftDT.baseType, 0, leftDT.matrixRows, rightDT.matrixCols});
             }
         }
-        return getExpressionType(*binary->left);
+        // Scalar op vector (in either order) produces the vector type.
+        uint32_t leftTypeId = getExpressionType(*binary->left);
+        uint32_t rightTypeId = getExpressionType(*binary->right);
+        if (typeToDataType.count(leftTypeId) && typeToDataType.count(rightTypeId)) {
+            const DataType& l = typeToDataType.at(leftTypeId);
+            const DataType& r = typeToDataType.at(rightTypeId);
+            if (l.vectorSize == 0 && l.matrixRows == 0 && r.vectorSize > 0) return rightTypeId;
+        }
+        return leftTypeId;
     }
     if (auto lit = dynamic_cast<const LiteralNode*>(&expr)) {
         if (lit->token.lexeme.find('.') != std::string::npos) return getOrCreateBaseType(BaseType::FLOAT);
@@ -2470,15 +2478,32 @@ bool Emitter::isBitwise(TokenType op) {
 uint32_t Emitter::emitBinaryExpression(const BinaryExpressionNode& binary, uint32_t expectedTypeId) {
     uint32_t leftTypeId = getExpressionType(*binary.left);
     uint32_t rightTypeId = getExpressionType(*binary.right);
-    uint32_t resTypeId = expectedTypeId ? expectedTypeId : leftTypeId;
+    bool isLogical = binary.op == TokenType::AND || binary.op == TokenType::OR;
+    uint32_t resTypeId = expectedTypeId ? expectedTypeId
+                       : (isRelational(binary.op) || isLogical) ? leftTypeId
+                       : getExpressionType(binary);
     if (isRelational(binary.op)) resTypeId = getOrCreateBaseType(BaseType::BOOL);
     uint32_t operandTypeId = isRelational(binary.op) ? leftTypeId : resTypeId;
-    uint32_t leftId = emitExpression(*binary.left, operandTypeId);
-    uint32_t rightId = emitExpression(*binary.right, operandTypeId);
-    uint32_t baseFloatId = getOrCreateBaseType(BaseType::FLOAT);
-    uint32_t baseIntId = getOrCreateBaseType(BaseType::INT);
     int vectorSize = 0;
     for (auto const& [key, id] : typeCache) { if (id == resTypeId) { size_t pos = key.find(","); if (pos != std::string::npos) { std::string sub = key.substr(pos + 1); vectorSize = std::stoi(sub.substr(0, sub.find(","))); } break; } }
+
+    auto isScalarType = [&](uint32_t typeId) {
+        if (!typeToDataType.count(typeId)) return false;
+        const DataType& dt = typeToDataType.at(typeId);
+        return dt.vectorSize == 0 && dt.matrixRows == 0;
+    };
+    // A scalar operand of a vector operation is evaluated as a scalar of the result's
+    // component type and splatted below; handing it the vector type would promote its
+    // own sub-expressions and then splat the (already vector) result a second time.
+    auto operandExpectedType = [&](uint32_t sideTypeId) {
+        if (!isRelational(binary.op) && vectorSize > 0 && isScalarType(sideTypeId) && typeToDataType.count(resTypeId)) {
+            return getOrCreateBaseType(typeToDataType.at(resTypeId).baseType);
+        }
+        return operandTypeId;
+    };
+    uint32_t leftId = emitExpression(*binary.left, operandExpectedType(leftTypeId));
+    uint32_t rightId = emitExpression(*binary.right, operandExpectedType(rightTypeId));
+    uint32_t baseFloatId = getOrCreateBaseType(BaseType::FLOAT);
     
     // Check for specialized matrix/vector math
     if (binary.op == TokenType::STAR) {
@@ -2500,8 +2525,8 @@ uint32_t Emitter::emitBinaryExpression(const BinaryExpressionNode& binary, uint3
     }
 
     if (vectorSize > 0) {
-        if (leftTypeId == baseFloatId || leftTypeId == baseIntId) leftId = splatScalar(leftId, resTypeId, vectorSize);
-        if (rightTypeId == baseFloatId || rightTypeId == baseIntId) rightId = splatScalar(rightId, resTypeId, vectorSize);
+        if (isScalarType(leftTypeId)) leftId = splatScalar(leftId, resTypeId, vectorSize);
+        if (isScalarType(rightTypeId)) rightId = splatScalar(rightId, resTypeId, vectorSize);
     }
     spirv::Op opCode = spirv::OpNop;
     bool isFloat = (leftTypeId == baseFloatId);

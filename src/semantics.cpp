@@ -696,6 +696,8 @@ DataType SemanticAnalyzer::getExpressionType(const ExpressionNode& expr) {
                 error("Bitwise operation requires integer operands.", 0, 0);
             }
         }
+        // Scalar op vector (in either order) produces the vector type.
+        if (left.vectorSize == 0 && left.matrixRows == 0 && right.vectorSize > 0) return right;
         return left; 
     }
     return {BaseType::UNKNOWN, 0, 0, 0};
