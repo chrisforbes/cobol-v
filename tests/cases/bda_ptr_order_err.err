@@ -1,0 +1,1 @@
+Only equality (= and <>) comparisons are allowed on POINTER values

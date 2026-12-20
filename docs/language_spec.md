@@ -258,7 +258,11 @@ LINKAGE SECTION.
       01  CURR-NODE TYPE NODE-T BASED.
       01  NEXT-NODE TYPE NODE-T BASED.
   ```
-- **`USAGE IS POINTER TO <record>`**: Declares a 64-bit pointer to a `BASED` record or `TYPEDEF`. Valid inside `FILE SECTION` blocks (`ACCESS-PUSH`, `ACCESS-UNIFORM`, `ACCESS-STORAGE`), `WORKING-STORAGE SECTION`, and subordinate fields of `BASED` records / `TYPEDEF`s (including self-referential linked structures via `OpTypeForwardPointer`).
+- **`USAGE IS POINTER [TO <record>]`**: Declares a 64-bit `PhysicalStorageBuffer` pointer. Valid inside `FILE SECTION` blocks (`ACCESS-PUSH`, `ACCESS-UNIFORM`, `ACCESS-STORAGE`), `WORKING-STORAGE SECTION`, and subordinate fields of `BASED` records / `TYPEDEF`s (including self-referential linked structures via `OpTypeForwardPointer`).
+  - Typed pointers (`USAGE IS POINTER TO <record>`) are nominally typechecked against `<record>`.
+  - Untyped pointers (`USAGE IS POINTER`, without `TO`) act like `void*` and convert implicitly to/from any typed pointer or `BASED` record via `OpBitcast`.
+- **`POINTER-TO(<record>, <ptr-expr>)`**: Explicitly casts any pointer expression to `POINTER TO <record>` via `OpBitcast`.
+- **`NULL` / `NULLS` & pointer equality**: `NULL` (or `NULLS`) produces a null `PhysicalStorageBuffer` pointer compatible with any pointer type. Pointers support `=` and `<>` comparisons (including against `NULL`).
 - **`OCCURS UNBOUNDED TIMES`**: Declares a runtime-sized array (`OpTypeRuntimeArray`) as the final subordinate field of a `BASED` record.
 - **`SET ADDRESS OF <record> TO <ptr-expr>`**: Binds a `BASED` record to a pointer value.
 - **`SET ADDRESS OF <record> UP BY <n>` / `DOWN BY <n>`**: Advances or retreats a fixed-size `BASED` record's pointer by `n` record strides (disallowed on records with `OCCURS UNBOUNDED TIMES`).

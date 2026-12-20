@@ -1,0 +1,103 @@
+; SPIR-V
+; Version: 1.0
+; Generator: Khronos; 0
+; Bound: 68
+; Schema: 0
+               OpCapability Shader
+               OpCapability PhysicalStorageBufferAddresses
+               OpExtension "SPV_KHR_physical_storage_buffer"
+          %2 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel PhysicalStorageBuffer64 GLSL450
+               OpEntryPoint GLCompute %1 "MAIN"
+               OpExecutionMode %1 LocalSize 1 1 1
+               OpDecorate %_struct_7 Block
+               OpMemberDecorate %_struct_7 0 Offset 0
+               OpDecorate %_struct_9 Block
+               OpMemberDecorate %_struct_9 0 Offset 0
+               OpMemberDecorate %_struct_9 1 Offset 8
+               OpDecorate %_struct_14 Block
+               OpMemberDecorate %_struct_14 0 Offset 0
+               OpDecorate %_struct_24 Block
+               OpMemberDecorate %_struct_24 0 Offset 0
+               OpMemberDecorate %_struct_24 1 Offset 8
+       %void = OpTypeVoid
+          %4 = OpTypeFunction %void
+      %float = OpTypeFloat 32
+       %uint = OpTypeInt 32 0
+  %_struct_7 = OpTypeStruct %uint
+%_ptr_PhysicalStorageBuffer__struct_7 = OpTypePointer PhysicalStorageBuffer %_struct_7
+  %_struct_9 = OpTypeStruct %float %_ptr_PhysicalStorageBuffer__struct_7
+%_ptr_PhysicalStorageBuffer__struct_9 = OpTypePointer PhysicalStorageBuffer %_struct_9
+%_ptr_Private__ptr_PhysicalStorageBuffer__struct_9 = OpTypePointer Private %_ptr_PhysicalStorageBuffer__struct_9
+         %12 = OpVariable %_ptr_Private__ptr_PhysicalStorageBuffer__struct_9 Private
+    %v3float = OpTypeVector %float 3
+ %_struct_14 = OpTypeStruct %v3float
+%_ptr_PhysicalStorageBuffer__struct_14 = OpTypePointer PhysicalStorageBuffer %_struct_14
+%_ptr_Private__ptr_PhysicalStorageBuffer__struct_14 = OpTypePointer Private %_ptr_PhysicalStorageBuffer__struct_14
+         %17 = OpVariable %_ptr_Private__ptr_PhysicalStorageBuffer__struct_14 Private
+%_ptr_Private__ptr_PhysicalStorageBuffer__struct_7 = OpTypePointer Private %_ptr_PhysicalStorageBuffer__struct_7
+         %18 = OpVariable %_ptr_Private__ptr_PhysicalStorageBuffer__struct_7 Private
+         %20 = OpVariable %_ptr_Private__ptr_PhysicalStorageBuffer__struct_14 Private
+%_ptr_Private_float = OpTypePointer Private %float
+         %21 = OpVariable %_ptr_Private_float Private
+        %int = OpTypeInt 32 1
+ %_struct_24 = OpTypeStruct %_ptr_PhysicalStorageBuffer__struct_7 %int
+%_ptr_PushConstant__struct_24 = OpTypePointer PushConstant %_struct_24
+         %25 = OpVariable %_ptr_PushConstant__struct_24 PushConstant
+      %int_0 = OpConstant %int 0
+%_ptr_PushConstant__ptr_PhysicalStorageBuffer__struct_7 = OpTypePointer PushConstant %_ptr_PhysicalStorageBuffer__struct_7
+       %bool = OpTypeBool
+      %int_1 = OpConstant %int 1
+%_ptr_PushConstant_int = OpTypePointer PushConstant %int
+%_ptr_PhysicalStorageBuffer_float = OpTypePointer PhysicalStorageBuffer %float
+%_ptr_PhysicalStorageBuffer__ptr_PhysicalStorageBuffer__struct_7 = OpTypePointer PhysicalStorageBuffer %_ptr_PhysicalStorageBuffer__struct_7
+%_ptr_PhysicalStorageBuffer_v3float = OpTypePointer PhysicalStorageBuffer %v3float
+          %1 = OpFunction %void None %4
+         %27 = OpLabel
+         %30 = OpAccessChain %_ptr_PushConstant__ptr_PhysicalStorageBuffer__struct_7 %25 %int_0
+         %31 = OpLoad %_ptr_PhysicalStorageBuffer__struct_7 %30
+               OpStore %18 %31
+         %35 = OpAccessChain %_ptr_PushConstant_int %25 %int_1
+         %36 = OpLoad %int %35
+         %37 = OpIEqual %bool %36 %int_0
+               OpSelectionMerge %40 None
+               OpBranchConditional %37 %38 %39
+         %38 = OpLabel
+         %41 = OpLoad %_ptr_PhysicalStorageBuffer__struct_7 %18
+         %42 = OpBitcast %_ptr_PhysicalStorageBuffer__struct_9 %41
+               OpStore %12 %42
+         %43 = OpLoad %_ptr_PhysicalStorageBuffer__struct_9 %12
+         %45 = OpAccessChain %_ptr_PhysicalStorageBuffer_float %43 %int_0
+         %46 = OpLoad %float %45 Aligned 4
+               OpStore %21 %46
+         %47 = OpLoad %_ptr_PhysicalStorageBuffer__struct_9 %12
+         %48 = OpBitcast %_ptr_PhysicalStorageBuffer__struct_7 %47
+         %49 = OpLoad %_ptr_PhysicalStorageBuffer__struct_9 %12
+         %51 = OpAccessChain %_ptr_PhysicalStorageBuffer__ptr_PhysicalStorageBuffer__struct_7 %49 %int_1
+               OpStore %51 %48 Aligned 8
+         %52 = OpLoad %_ptr_PhysicalStorageBuffer__struct_9 %12
+         %53 = OpBitcast %_ptr_PhysicalStorageBuffer__struct_14 %52
+               OpStore %20 %53
+         %54 = OpLoad %_ptr_PhysicalStorageBuffer__struct_14 %20
+               OpStore %17 %54
+         %55 = OpLoad %float %21
+         %56 = OpLoad %_ptr_PhysicalStorageBuffer__struct_14 %17
+         %58 = OpAccessChain %_ptr_PhysicalStorageBuffer_v3float %56 %int_0
+         %59 = OpLoad %_ptr_PhysicalStorageBuffer__struct_14 %17
+         %60 = OpAccessChain %_ptr_PhysicalStorageBuffer_v3float %59 %int_0
+         %61 = OpAccessChain %_ptr_PhysicalStorageBuffer_float %60 %int_0
+               OpStore %61 %55 Aligned 4
+               OpBranch %40
+         %39 = OpLabel
+         %62 = OpLoad %_ptr_PhysicalStorageBuffer__struct_7 %18
+         %63 = OpBitcast %_ptr_PhysicalStorageBuffer__struct_14 %62
+               OpStore %17 %63
+         %64 = OpLoad %_ptr_PhysicalStorageBuffer__struct_14 %17
+         %65 = OpAccessChain %_ptr_PhysicalStorageBuffer_v3float %64 %int_0
+         %66 = OpLoad %v3float %65 Aligned 16
+         %67 = OpCompositeExtract %float %66 0
+               OpStore %21 %67
+               OpBranch %40
+         %40 = OpLabel
+               OpReturn
+               OpFunctionEnd

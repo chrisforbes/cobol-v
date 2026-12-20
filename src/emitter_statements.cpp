@@ -338,12 +338,19 @@ void Emitter::emitPerformStatement(const PerformStatementNode& node) {
 void Emitter::emitMove(const ExpressionNode* sourceExpr, const ExpressionNode* destExpr) {
     uint32_t targetTypeId = getExpressionType(*destExpr);
     uint32_t sourceId = emitExpression(*sourceExpr, targetTypeId);
+    uint32_t sourceTypeId = getExpressionType(*sourceExpr);
+
+    // Implicit bitcast between untyped USAGE IS POINTER and typed POINTER TO <T>
+    if (targetTypeId != 0 && sourceTypeId != 0 && sourceTypeId != targetTypeId &&
+        typeToDataType.count(targetTypeId) && typeToDataType.at(targetTypeId).baseType == BaseType::POINTER &&
+        typeToDataType.count(sourceTypeId) && typeToDataType.at(sourceTypeId).baseType == BaseType::POINTER) {
+        sourceId = emitPointerBitcast(sourceId, sourceTypeId, targetTypeId);
+    }
     
     // Splat scalar to vector if needed
     if (targetTypeId != 0 && typeToDataType.count(targetTypeId)) {
         const auto& targetDT = typeToDataType.at(targetTypeId);
         if (targetDT.vectorSize > 0) {
-            uint32_t sourceTypeId = getExpressionType(*sourceExpr);
             if (typeToDataType.count(sourceTypeId)) {
                 const auto& sourceDT = typeToDataType.at(sourceTypeId);
                 if (sourceDT.vectorSize == 0) {
@@ -393,6 +400,10 @@ void Emitter::emitSetAddress(const SetAddressNode* setAddr) {
     const auto& info = basedRecords.at(setAddr->recordName);
     if (setAddr->mode == SetAddressNode::Mode::ASSIGN) {
         uint32_t ptrVal = emitExpression(*setAddr->expr, info.physPtrTypeId);
+        uint32_t exprTypeId = getExpressionType(*setAddr->expr);
+        if (exprTypeId != 0 && exprTypeId != info.physPtrTypeId) {
+            ptrVal = emitPointerBitcast(ptrVal, exprTypeId, info.physPtrTypeId);
+        }
         emitStore(info.varId, ptrVal);
     } else {
         uint32_t curPtr = emitLoad(info.physPtrTypeId, info.varId);

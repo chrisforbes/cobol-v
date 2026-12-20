@@ -112,6 +112,19 @@ uint32_t Emitter::emitExpression(const ExpressionNode& expr, uint32_t expectedTy
         const auto& info = basedRecords.at(addr->recordName);
         return emitLoad(info.physPtrTypeId, info.varId);
     }
+    if (dynamic_cast<const NullLiteralNode*>(&expr)) {
+        uint32_t typeId = (expectedTypeId != 0) ? expectedTypeId : getOrCreateGenericPointerType();
+        return getOrCreateNullConstant(typeId);
+    }
+    if (auto pcast = dynamic_cast<const PointerCastNode*>(&expr)) {
+        uint32_t dstTypeId = getOrCreateBasedRecordPointerType(pcast->targetName);
+        if (dynamic_cast<const NullLiteralNode*>(pcast->expr.get())) {
+            return getOrCreateNullConstant(dstTypeId);
+        }
+        uint32_t innerId = emitExpression(*pcast->expr, dstTypeId);
+        uint32_t innerTypeId = getExpressionType(*pcast->expr);
+        return emitPointerBitcast(innerId, innerTypeId, dstTypeId);
+    }
     if (auto qident = dynamic_cast<const QualifiedIdentifierNode*>(&expr)) {
         if (auto parentIdent = dynamic_cast<const IdentifierNode*>(qident->parent.get())) {
             if (basedRecords.count(parentIdent->name)) {
@@ -246,6 +259,12 @@ uint32_t Emitter::getExpressionType(const ExpressionNode& expr) {
     if (auto addr = dynamic_cast<const AddressOfNode*>(&expr)) {
         return basedRecords.at(addr->recordName).physPtrTypeId;
     }
+    if (dynamic_cast<const NullLiteralNode*>(&expr)) {
+        return 0; // Polymorphic null pointer; concrete type supplied by context
+    }
+    if (auto pcast = dynamic_cast<const PointerCastNode*>(&expr)) {
+        return getOrCreateBasedRecordPointerType(pcast->targetName);
+    }
     if (auto qident = dynamic_cast<const QualifiedIdentifierNode*>(&expr)) {
         if (auto parentIdent = dynamic_cast<const IdentifierNode*>(qident->parent.get())) {
             if (basedRecords.count(parentIdent->name)) {
@@ -365,6 +384,30 @@ bool Emitter::isBitwise(TokenType op) {
 uint32_t Emitter::emitBinaryExpression(const BinaryExpressionNode& binary, uint32_t expectedTypeId) {
     uint32_t leftTypeId = getExpressionType(*binary.left);
     uint32_t rightTypeId = getExpressionType(*binary.right);
+
+    bool leftIsNull = dynamic_cast<const NullLiteralNode*>(binary.left.get()) != nullptr;
+    bool rightIsNull = dynamic_cast<const NullLiteralNode*>(binary.right.get()) != nullptr;
+    bool leftIsPtr = leftIsNull || (typeToDataType.count(leftTypeId) && typeToDataType.at(leftTypeId).baseType == BaseType::POINTER);
+    bool rightIsPtr = rightIsNull || (typeToDataType.count(rightTypeId) && typeToDataType.at(rightTypeId).baseType == BaseType::POINTER);
+    if (leftIsPtr || rightIsPtr) {
+        uint32_t u64Type = getOrCreateUint64Type();
+        auto toU64 = [&](const ExpressionNode& side, bool isNull, uint32_t sideTypeId) -> uint32_t {
+            if (isNull) return getOrCreateUint64Constant(0);
+            uint32_t ptrId = emitExpression(side, sideTypeId);
+            uint32_t addrId = allocateId();
+            emitOp(spirv::OpConvertPtrToU, {u64Type, addrId, ptrId});
+            return addrId;
+        };
+        uint32_t lAddr = toU64(*binary.left, leftIsNull, leftTypeId);
+        uint32_t rAddr = toU64(*binary.right, rightIsNull, rightTypeId);
+        uint32_t boolType = getOrCreateBaseType(BaseType::BOOL);
+        uint32_t resId = allocateId();
+        spirv::Op cmpOp = (binary.op == TokenType::NOT_EQUAL || binary.op == TokenType::NOT_EQUAL_SYM)
+                          ? spirv::OpINotEqual : spirv::OpIEqual;
+        emitOp(cmpOp, {boolType, resId, lAddr, rAddr});
+        return resId;
+    }
+
     bool isLogical = binary.op == TokenType::AND || binary.op == TokenType::OR;
     uint32_t resTypeId = expectedTypeId ? expectedTypeId
                        : (isRelational(binary.op) || isLogical) ? leftTypeId
