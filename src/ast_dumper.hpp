@@ -18,6 +18,7 @@ class AstDumper {
             case BaseType::UINT: s = "UINT"; break;
             case BaseType::BOOL: s = "BOOL"; break;
             case BaseType::RAY_QUERY: s = "RAY-QUERY"; break;
+            case BaseType::POINTER: s = "POINTER TO " + dt.pointerTo; break;
             default: s = "UNKNOWN"; break;
         }
         if (dt.vectorSize > 0) s += "V(" + std::to_string(dt.vectorSize) + ")";
@@ -98,7 +99,9 @@ public:
 
     void dumpDataItem(const DataItemNode& di) {
         indent(); std::cout << "DataItem: " << di.level << " " << di.name << " " << dataTypeToString(di.dataType);
+        if (di.isBased) std::cout << " BASED";
         if (di.occursCount > 0) std::cout << " OCCURS " << di.occursCount;
+        if (di.isUnbounded) std::cout << " OCCURS UNBOUNDED";
         std::cout << "\n";
         indentLevel++;
         for (auto const& child : di.children) dumpDataItem(*child);
@@ -113,6 +116,14 @@ public:
             indentLevel++; dumpExpression(*m->source); indentLevel--;
             indent(); std::cout << "Destination:\n";
             indentLevel++; dumpExpression(*m->destination); indentLevel--;
+            indentLevel--;
+        } else if (auto sa = dynamic_cast<const SetAddressNode*>(&stmt)) {
+            indent(); std::cout << "SET ADDRESS OF " << sa->recordName;
+            if (sa->mode == SetAddressNode::Mode::ASSIGN) std::cout << " TO\n";
+            else if (sa->mode == SetAddressNode::Mode::UP_BY) std::cout << " UP BY\n";
+            else std::cout << " DOWN BY\n";
+            indentLevel++;
+            dumpExpression(*sa->expr);
             indentLevel--;
         } else if (auto c = dynamic_cast<const ComputeNode*>(&stmt)) {
             indent(); std::cout << "COMPUTE\n";
@@ -333,6 +344,8 @@ public:
             indentLevel++;
             dumpExpression(*conv->expr);
             indentLevel--;
+        } else if (auto addr = dynamic_cast<const AddressOfNode*>(&expr)) {
+            indent(); std::cout << "AddressOf: " << addr->recordName << "\n";
         } else {
             indent(); std::cout << "Expression (Other)\n";
         }

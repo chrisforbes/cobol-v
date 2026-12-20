@@ -11,6 +11,9 @@ namespace cobolv {
 void SemanticAnalyzer::analyze(const ProgramNode& program) {
     symbolTable.clear();
     requiredCapabilities.clear();
+    basedRecords.clear();
+    pointerItems.clear();
+    inBasedRecord = false;
     shaderStage = program.shaderStage;
     
     // Pass 1: Process ENVIRONMENT DIVISION (SPECIAL-NAMES)
@@ -26,6 +29,7 @@ void SemanticAnalyzer::analyze(const ProgramNode& program) {
             visitDivision(*div);
         }
     }
+    validatePointerTargets();
 
     // Pass 3: Process PROCEDURE DIVISION (Statements)
     paragraphs.clear();
@@ -210,16 +214,54 @@ void SemanticAnalyzer::visitDataItem(const DataItemNode& item) {
         requiredCapabilities.insert(spirv::CapabilityRayQueryKHR);
     }
 
+    if (item.isBased) {
+        if (currentSection != SectionType::LINKAGE) {
+            error("BASED record '" + item.name + "' must be declared in the LINKAGE SECTION.", item.line, item.column);
+        }
+        if (item.dataType.baseType != BaseType::UNKNOWN) {
+            error("BASED record '" + item.name + "' cannot have a PIC or USAGE clause.", item.line, item.column);
+        }
+        if (item.initialValue) error("BASED record '" + item.name + "' cannot have a VALUE clause.", item.line, item.column);
+        if (item.occursCount > 0 || item.isUnbounded) error("BASED record '" + item.name + "' cannot have an OCCURS clause.", item.line, item.column);
+        if (item.isBuiltIn) error("BASED record '" + item.name + "' cannot be a built-in.", item.line, item.column);
+        if (item.location != -1) error("BASED record '" + item.name + "' cannot have a LOCATION.", item.line, item.column);
+        if (item.children.empty()) error("BASED record '" + item.name + "' must have at least one subordinate field.", item.line, item.column);
+        requiredCapabilities.insert(spirv::CapabilityPhysicalStorageBufferAddresses);
+        basedRecords[item.name] = &item;
+    } else if (item.layout != LayoutType::DEFAULT) {
+        error("LAYOUT IS on data item '" + item.name + "' is only valid on BASED records.", item.line, item.column);
+    }
+
+    if (item.isUnbounded && !inBasedRecord) {
+        error("OCCURS UNBOUNDED TIMES on '" + item.name + "' is only valid on a subordinate field of a BASED record.", item.line, item.column);
+    }
+
+    if (item.isPointer) {
+        if (currentSection != SectionType::FILE_SECTION && currentSection != SectionType::WORKING_STORAGE && !inBasedRecord) {
+            error("POINTER item '" + item.name + "' must be declared in FILE SECTION, WORKING-STORAGE SECTION, or a BASED record.", item.line, item.column);
+        }
+        if (item.initialValue) error("POINTER item '" + item.name + "' cannot have a VALUE clause.", item.line, item.column);
+        if (item.isBuiltIn) error("POINTER item '" + item.name + "' cannot be a built-in.", item.line, item.column);
+        if (item.location != -1) error("POINTER item '" + item.name + "' cannot have a LOCATION.", item.line, item.column);
+        if (item.interpolation != InterpolationMode::NONE) error("POINTER item '" + item.name + "' cannot have INTERPOLATION.", item.line, item.column);
+        if (!item.children.empty()) error("POINTER item '" + item.name + "' cannot have subordinate items.", item.line, item.column);
+        requiredCapabilities.insert(spirv::CapabilityPhysicalStorageBufferAddresses);
+        pointerItems.push_back(&item);
+    }
+
     Symbol& sym = symbolTable[item.name];
     sym.name = item.name;
     sym.type = item.dataType;
     sym.occursCount = item.occursCount;
+    sym.isBased = item.isBased;
+    sym.isUnbounded = item.isUnbounded;
     if (item.isBuiltIn) sym.isBuiltIn = true;
     sym.location = item.location;
     sym.interpolation = item.interpolation;
     
     if (item.isInput) sym.storageClass = spirv::StorageClassInput;
     else if (item.isOutput) sym.storageClass = spirv::StorageClassOutput;
+    else if (item.isBased || inBasedRecord) sym.storageClass = spirv::StorageClassPhysicalStorageBuffer;
     else if (currentSection == SectionType::WORKING_STORAGE) sym.storageClass = spirv::StorageClassPrivate;
     else if (currentSection == SectionType::LOCAL_STORAGE) sym.storageClass = spirv::StorageClassWorkgroup;
     else if (currentSection == SectionType::LINKAGE) sym.storageClass = spirv::StorageClassUniform; 
@@ -256,8 +298,32 @@ void SemanticAnalyzer::visitDataItem(const DataItemNode& item) {
         requiredCapabilities.insert(spirv::CapabilityMatrix);
     }
     
-    for (const auto& child : item.children) {
-        visitDataItem(*child);
+    bool prevInBased = inBasedRecord;
+    if (item.isBased) {
+        inBasedRecord = true;
+        for (size_t i = 0; i < item.children.size(); ++i) {
+            const auto& child = item.children[i];
+            if (child->isUnbounded) {
+                if (i + 1 != item.children.size()) {
+                    error("OCCURS UNBOUNDED TIMES field '" + child->name + "' must be the last member of BASED record '" + item.name + "'.", child->line, child->column);
+                }
+                symbolTable[item.name].hasUnboundedMember = true;
+            }
+            visitDataItem(*child);
+        }
+        inBasedRecord = prevInBased;
+    } else {
+        for (const auto& child : item.children) {
+            visitDataItem(*child);
+        }
+    }
+}
+
+void SemanticAnalyzer::validatePointerTargets() {
+    for (const auto* item : pointerItems) {
+        if (!basedRecords.count(item->pointerTo)) {
+            error("POINTER item '" + item->name + "' targets '" + item->pointerTo + "', which is not a declared BASED record.", item->line, item->column);
+        }
     }
 }
 
@@ -295,6 +361,7 @@ void SemanticAnalyzer::visitStatement(const StatementNode& stmt) {
         for (const auto& s : perf->body) visitStatement(*s);
     }
     else if (auto move = dynamic_cast<const MoveNode*>(&stmt)) validateMove(*move);
+    else if (auto setAddr = dynamic_cast<const SetAddressNode*>(&stmt)) validateSetAddress(*setAddr);
     else if (auto call = dynamic_cast<const CallNode*>(&stmt)) validateCall(*call);
     else if (auto sync = dynamic_cast<const SyncStatementNode*>(&stmt)) validateSync(*sync);
     else if (auto inquire = dynamic_cast<const InquireStatementNode*>(&stmt)) validateInquire(*inquire);
@@ -617,6 +684,26 @@ void SemanticAnalyzer::validateMove(const MoveNode& move) {
     }
 }
 
+void SemanticAnalyzer::validateSetAddress(const SetAddressNode& setAddr) {
+    if (!basedRecords.count(setAddr.recordName)) {
+        error("SET ADDRESS OF target '" + setAddr.recordName + "' is not a declared BASED record.", setAddr.line, setAddr.column);
+    }
+    DataType exprType = getExpressionType(*setAddr.expr);
+    if (setAddr.mode == SetAddressNode::Mode::ASSIGN) {
+        if (exprType.baseType != BaseType::POINTER || exprType.pointerTo != setAddr.recordName) {
+            error("SET ADDRESS OF '" + setAddr.recordName + "' requires a POINTER TO " + setAddr.recordName + ".", setAddr.line, setAddr.column);
+        }
+    } else {
+        if (symbolTable[setAddr.recordName].hasUnboundedMember) {
+            error("Cannot advance pointer of BASED record '" + setAddr.recordName + "' because it contains an OCCURS UNBOUNDED TIMES array.", setAddr.line, setAddr.column);
+        }
+        if ((exprType.baseType != BaseType::INT && exprType.baseType != BaseType::UINT) || exprType.vectorSize != 0 || exprType.matrixRows != 0) {
+            error("SET ADDRESS OF ... UP/DOWN BY requires a scalar integer offset.", setAddr.line, setAddr.column);
+        }
+        requiredCapabilities.insert(spirv::CapabilityInt64);
+    }
+}
+
 bool SemanticAnalyzer::isRelational(TokenType op) {
     return op == TokenType::EQUALS || op == TokenType::EQUAL ||
            op == TokenType::NOT_EQUAL_SYM || op == TokenType::NOT_EQUAL ||
@@ -637,6 +724,9 @@ DataType SemanticAnalyzer::getExpressionType(const ExpressionNode& expr) {
         if (sym.type.baseType == BaseType::RAY_QUERY) {
             error("Ray query '" + ident->name + "' cannot be used as a value; use START, READ ... NEXT, CONFIRM, GENERATE, TERMINATE or INQUIRE.", 0, 0);
         }
+        if (sym.isBased) {
+            error("BASED record '" + ident->name + "' cannot be used as a value; use ADDRESS OF " + ident->name + " or qualify a member.", 0, 0);
+        }
         if (ident->subscript) {
             if (sym.occursCount == 0) {
                 error("Cannot subscript non-array variable: " + ident->name, 0, 0);
@@ -651,7 +741,52 @@ DataType SemanticAnalyzer::getExpressionType(const ExpressionNode& expr) {
         }
         return sym.type;
     }
+    if (auto addr = dynamic_cast<const AddressOfNode*>(&expr)) {
+        if (!basedRecords.count(addr->recordName)) {
+            error("ADDRESS OF target '" + addr->recordName + "' is not a declared BASED record.", addr->line, addr->column);
+        }
+        DataType ptrType;
+        ptrType.baseType = BaseType::POINTER;
+        ptrType.pointerTo = addr->recordName;
+        return ptrType;
+    }
     if (auto qident = dynamic_cast<const QualifiedIdentifierNode*>(&expr)) {
+        if (auto parentIdent = dynamic_cast<const IdentifierNode*>(qident->parent.get())) {
+            if (basedRecords.count(parentIdent->name)) {
+                const DataItemNode* rec = basedRecords.at(parentIdent->name);
+                if (parentIdent->subscript) {
+                    if (symbolTable[parentIdent->name].hasUnboundedMember) {
+                        error("Cannot index BASED record '" + parentIdent->name + "' because it contains an OCCURS UNBOUNDED TIMES array.", parentIdent->line, parentIdent->column);
+                    }
+                    DataType subType = getExpressionType(*parentIdent->subscript);
+                    if ((subType.baseType != BaseType::INT && subType.baseType != BaseType::UINT) || subType.vectorSize != 0) {
+                        error("BASED record subscript must be a scalar integer.", parentIdent->line, parentIdent->column);
+                    }
+                    requiredCapabilities.insert(spirv::CapabilityInt64);
+                }
+                const DataItemNode* member = nullptr;
+                for (const auto& child : rec->children) {
+                    if (child->name == qident->name) {
+                        member = child.get();
+                        break;
+                    }
+                }
+                if (!member) {
+                    error("Member '" + qident->name + "' not found in BASED record '" + parentIdent->name + "'.", qident->line, qident->column);
+                }
+                if (qident->subscript) {
+                    if (member->occursCount == 0 && !member->isUnbounded) {
+                        error("Cannot subscript non-array member: " + qident->name, qident->line, qident->column);
+                    }
+                    DataType subType = getExpressionType(*qident->subscript);
+                    if (subType.baseType != BaseType::INT && subType.baseType != BaseType::UINT) {
+                        error("Subscript must be an integer.", qident->line, qident->column);
+                    }
+                    return member->dataType;
+                }
+                return member->dataType;
+            }
+        }
         const auto& sym = getSymbol(qident->name);
         if (qident->subscript) {
             if (sym.occursCount == 0) {
@@ -845,6 +980,11 @@ void SemanticAnalyzer::validateCall(const CallNode& call) {
 }
 
 bool SemanticAnalyzer::areTypesCompatible(const DataType& source, const DataType& target) {
+    if (source.baseType == BaseType::POINTER || target.baseType == BaseType::POINTER) {
+        return source.baseType == BaseType::POINTER &&
+               target.baseType == BaseType::POINTER &&
+               source.pointerTo == target.pointerTo;
+    }
     if (source.baseType != target.baseType) {
         // Allow INT and UINT to be compatible
         bool isSourceInt = (source.baseType == BaseType::INT || source.baseType == BaseType::UINT);

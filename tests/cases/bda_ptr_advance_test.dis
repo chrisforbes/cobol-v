@@ -1,0 +1,83 @@
+; SPIR-V
+; Version: 1.0
+; Generator: Khronos; 0
+; Bound: 59
+; Schema: 0
+               OpCapability Shader
+               OpCapability Int64
+               OpCapability PhysicalStorageBufferAddresses
+               OpExtension "SPV_KHR_physical_storage_buffer"
+          %2 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel PhysicalStorageBuffer64 GLSL450
+               OpEntryPoint GLCompute %1 "MAIN"
+               OpExecutionMode %1 LocalSize 1 1 1
+               OpDecorate %_struct_7 Block
+               OpMemberDecorate %_struct_7 0 Offset 0
+               OpMemberDecorate %_struct_7 1 Offset 12
+               OpDecorate %_struct_17 Block
+               OpMemberDecorate %_struct_17 0 Offset 0
+       %void = OpTypeVoid
+          %4 = OpTypeFunction %void
+      %float = OpTypeFloat 32
+    %v3float = OpTypeVector %float 3
+  %_struct_7 = OpTypeStruct %v3float %float
+%_ptr_PhysicalStorageBuffer__struct_7 = OpTypePointer PhysicalStorageBuffer %_struct_7
+%_ptr_Private__ptr_PhysicalStorageBuffer__struct_7 = OpTypePointer Private %_ptr_PhysicalStorageBuffer__struct_7
+         %10 = OpVariable %_ptr_Private__ptr_PhysicalStorageBuffer__struct_7 Private
+        %int = OpTypeInt 32 1
+%_ptr_Private_int = OpTypePointer Private %int
+      %int_2 = OpConstant %int 2
+         %12 = OpVariable %_ptr_Private_int Private %int_2
+%_ptr_Private_v3float = OpTypePointer Private %v3float
+         %15 = OpVariable %_ptr_Private_v3float Private
+ %_struct_17 = OpTypeStruct %_ptr_PhysicalStorageBuffer__struct_7
+%_ptr_PushConstant__struct_17 = OpTypePointer PushConstant %_struct_17
+         %18 = OpVariable %_ptr_PushConstant__struct_17 PushConstant
+      %int_0 = OpConstant %int 0
+%_ptr_PushConstant__ptr_PhysicalStorageBuffer__struct_7 = OpTypePointer PushConstant %_ptr_PhysicalStorageBuffer__struct_7
+      %int_3 = OpConstant %int 3
+      %ulong = OpTypeInt 64 0
+   %ulong_16 = OpConstant %ulong 16
+%_ptr_PhysicalStorageBuffer_v3float = OpTypePointer PhysicalStorageBuffer %v3float
+      %int_1 = OpConstant %int 1
+    %float_1 = OpConstant %float 1
+%_ptr_PhysicalStorageBuffer_float = OpTypePointer PhysicalStorageBuffer %float
+          %1 = OpFunction %void None %4
+         %20 = OpLabel
+         %23 = OpAccessChain %_ptr_PushConstant__ptr_PhysicalStorageBuffer__struct_7 %18 %int_0
+         %24 = OpLoad %_ptr_PhysicalStorageBuffer__struct_7 %23
+               OpStore %10 %24
+         %25 = OpLoad %_ptr_PhysicalStorageBuffer__struct_7 %10
+         %28 = OpSConvert %ulong %int_3
+         %30 = OpIMul %ulong %28 %ulong_16
+         %31 = OpConvertPtrToU %ulong %25
+         %32 = OpIAdd %ulong %31 %30
+         %33 = OpConvertUToPtr %_ptr_PhysicalStorageBuffer__struct_7 %32
+         %35 = OpAccessChain %_ptr_PhysicalStorageBuffer_v3float %33 %int_0
+         %36 = OpLoad %v3float %35 Aligned 16
+               OpStore %15 %36
+         %37 = OpLoad %_ptr_PhysicalStorageBuffer__struct_7 %10
+         %39 = OpSConvert %ulong %int_1
+         %40 = OpIMul %ulong %39 %ulong_16
+         %41 = OpConvertPtrToU %ulong %37
+         %42 = OpIAdd %ulong %41 %40
+         %43 = OpConvertUToPtr %_ptr_PhysicalStorageBuffer__struct_7 %42
+               OpStore %10 %43
+         %44 = OpLoad %v3float %15
+         %45 = OpLoad %_ptr_PhysicalStorageBuffer__struct_7 %10
+         %46 = OpAccessChain %_ptr_PhysicalStorageBuffer_v3float %45 %int_0
+               OpStore %46 %44 Aligned 16
+         %47 = OpLoad %_ptr_PhysicalStorageBuffer__struct_7 %10
+         %48 = OpLoad %int %12
+         %49 = OpSConvert %ulong %48
+         %50 = OpSNegate %ulong %49
+         %51 = OpIMul %ulong %50 %ulong_16
+         %52 = OpConvertPtrToU %ulong %47
+         %53 = OpIAdd %ulong %52 %51
+         %54 = OpConvertUToPtr %_ptr_PhysicalStorageBuffer__struct_7 %53
+               OpStore %10 %54
+         %56 = OpLoad %_ptr_PhysicalStorageBuffer__struct_7 %10
+         %58 = OpAccessChain %_ptr_PhysicalStorageBuffer_float %56 %int_1
+               OpStore %58 %float_1 Aligned 4
+               OpReturn
+               OpFunctionEnd

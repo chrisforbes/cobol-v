@@ -335,9 +335,16 @@ std::unique_ptr<SectionNode> Parser::parseLinkageSection() {
     auto section = std::make_unique<GenericSectionNode>(SectionType::LINKAGE);
     section->name = "LINKAGE";
     
-    while (!isAtEnd() && !check(TokenType::PROCEDURE) && !check(TokenType::WORKING_STORAGE) && !check(TokenType::LINKAGE) && !check(TokenType::DIVISION)) {
+    DataItemNode* currentGroup = nullptr;
+    while (!isAtEnd() && !check(TokenType::PROCEDURE) && !check(TokenType::WORKING_STORAGE) && !check(TokenType::LOCAL_STORAGE) && !check(TokenType::LINKAGE) && !check(TokenType::INPUT) && !check(TokenType::OUTPUT) && !check(TokenType::DIVISION)) {
         if (check(TokenType::NUMBER)) {
-            section->children.push_back(parseDataItem());
+            auto item = parseDataItem();
+            if (currentGroup && item->level > currentGroup->level) {
+                currentGroup->children.push_back(std::move(item));
+            } else {
+                currentGroup = item->isBased ? item.get() : nullptr;
+                section->children.push_back(std::move(item));
+            }
         } else {
             break;
         }
@@ -446,9 +453,31 @@ std::unique_ptr<DataItemNode> Parser::parseDataItem() {
                 throw std::runtime_error("RAY-QUERY item '" + item->name + "' cannot have a PIC clause (line " + std::to_string(levelToken.line) + ")");
             }
             item->dataType.baseType = BaseType::RAY_QUERY;
+        } else if (match(TokenType::POINTER)) {
+            if (hasPic) {
+                throw std::runtime_error("POINTER item '" + item->name + "' cannot have a PIC clause (line " + std::to_string(levelToken.line) + ")");
+            }
+            consume(TokenType::TO, "Expected TO after USAGE IS POINTER");
+            std::string target = consumeIdentifier("Expected target record name after POINTER TO").lexeme;
+            item->isPointer = true;
+            item->pointerTo = target;
+            item->dataType.baseType = BaseType::POINTER;
+            item->dataType.pointerTo = target;
         } else {
-            throw std::runtime_error("Expected RAY-QUERY after USAGE IS (line " + std::to_string(peek().line) + ", column " + std::to_string(peek().column) + ")");
+            throw std::runtime_error("Expected RAY-QUERY or POINTER after USAGE IS (line " + std::to_string(peek().line) + ", column " + std::to_string(peek().column) + ")");
         }
+    }
+
+    if (match(TokenType::BASED)) {
+        item->isBased = true;
+    }
+
+    if (match(TokenType::LAYOUT)) {
+        consume(TokenType::IS, "Expected IS after LAYOUT");
+        if (match(TokenType::STD140)) item->layout = LayoutType::STD140;
+        else if (match(TokenType::STD430)) item->layout = LayoutType::STD430;
+        else if (match(TokenType::SCALAR)) item->layout = LayoutType::SCALAR;
+        else throw std::runtime_error("Expected STD140, STD430, or SCALAR after LAYOUT IS");
     }
 
     if (match(TokenType::IS)) {
@@ -462,7 +491,12 @@ std::unique_ptr<DataItemNode> Parser::parseDataItem() {
     }
 
     if (match(TokenType::OCCURS)) {
-        item->occursCount = std::stoi(consume(TokenType::NUMBER, "Expected occurs count").lexeme);
+        if (checkContextual("UNBOUNDED")) {
+            advance();
+            item->isUnbounded = true;
+        } else {
+            item->occursCount = std::stoi(consume(TokenType::NUMBER, "Expected occurs count or UNBOUNDED").lexeme);
+        }
         consume(TokenType::TIMES, "Expected TIMES after occurs count");
     }
     
@@ -551,6 +585,9 @@ std::unique_ptr<StatementNode> Parser::parseStatement() {
     else if (check(TokenType::MOVE)) {
         node = parseMoveStatement();
     }
+    else if (check(TokenType::SET)) {
+        node = parseSetStatement();
+    }
     else if (check(TokenType::COMPUTE)) {
         node = parseComputeStatement();
     }
@@ -615,6 +652,31 @@ std::unique_ptr<StatementNode> Parser::parseMoveStatement() {
     consume(TokenType::TO, "Expected TO");
     move->destination = parseExpression();
     return move;
+}
+
+std::unique_ptr<StatementNode> Parser::parseSetStatement() {
+    consume(TokenType::SET, "Expected SET");
+    consume(TokenType::ADDRESS, "Expected ADDRESS after SET");
+    consume(TokenType::OF, "Expected OF after SET ADDRESS");
+    auto node = std::make_unique<SetAddressNode>();
+    node->recordName = consumeIdentifier("Expected BASED record name after SET ADDRESS OF").lexeme;
+    if (match(TokenType::TO)) {
+        node->mode = SetAddressNode::Mode::ASSIGN;
+        node->expr = parseExpression();
+    } else if (checkContextual("UP")) {
+        advance();
+        consume(TokenType::BY, "Expected BY after UP in SET ADDRESS OF");
+        node->mode = SetAddressNode::Mode::UP_BY;
+        node->expr = parseExpression();
+    } else if (checkContextual("DOWN")) {
+        advance();
+        consume(TokenType::BY, "Expected BY after DOWN in SET ADDRESS OF");
+        node->mode = SetAddressNode::Mode::DOWN_BY;
+        node->expr = parseExpression();
+    } else {
+        throw std::runtime_error("Expected TO, UP BY, or DOWN BY in SET ADDRESS OF (line " + std::to_string(peek().line) + ", column " + std::to_string(peek().column) + ")");
+    }
+    return node;
 }
 
 std::unique_ptr<StatementNode> Parser::parseCallStatement() {
@@ -1050,6 +1112,12 @@ std::unique_ptr<ExpressionNode> Parser::parsePrimary() {
         auto inner = parseExpression();
         consume(TokenType::RPAREN, "Expected ')' after conversion expression");
         return std::make_unique<ConversionNode>(convType, std::move(inner));
+    }
+
+    if (match(TokenType::ADDRESS)) {
+        consume(TokenType::OF, "Expected OF after ADDRESS");
+        std::string recName = consumeIdentifier("Expected BASED record name after ADDRESS OF").lexeme;
+        return std::make_unique<AddressOfNode>(recName);
     }
 
     if (checkIdentifier()) {

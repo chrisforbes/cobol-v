@@ -1,0 +1,79 @@
+; SPIR-V
+; Version: 1.0
+; Generator: Khronos; 0
+; Bound: 53
+; Schema: 0
+               OpCapability Shader
+               OpCapability PhysicalStorageBufferAddresses
+               OpExtension "SPV_KHR_physical_storage_buffer"
+          %2 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel PhysicalStorageBuffer64 GLSL450
+               OpEntryPoint GLCompute %1 "MAIN" %gl_GlobalInvocationID
+               OpExecutionMode %1 LocalSize 64 1 1
+               OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
+               OpDecorate %_runtimearr_v4float ArrayStride 16
+               OpDecorate %_struct_10 Block
+               OpMemberDecorate %_struct_10 0 Offset 0
+               OpMemberDecorate %_struct_10 1 Offset 16
+               OpDecorate %_struct_20 Block
+               OpMemberDecorate %_struct_20 0 Offset 0
+       %void = OpTypeVoid
+          %5 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+      %float = OpTypeFloat 32
+    %v4float = OpTypeVector %float 4
+%_runtimearr_v4float = OpTypeRuntimeArray %v4float
+ %_struct_10 = OpTypeStruct %uint %_runtimearr_v4float
+%_ptr_PhysicalStorageBuffer__struct_10 = OpTypePointer PhysicalStorageBuffer %_struct_10
+%_ptr_Private__ptr_PhysicalStorageBuffer__struct_10 = OpTypePointer Private %_ptr_PhysicalStorageBuffer__struct_10
+         %13 = OpVariable %_ptr_Private__ptr_PhysicalStorageBuffer__struct_10 Private
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
+%_ptr_Private_uint = OpTypePointer Private %uint
+         %16 = OpVariable %_ptr_Private_uint Private
+%_ptr_Private_v4float = OpTypePointer Private %v4float
+         %18 = OpVariable %_ptr_Private_v4float Private
+ %_struct_20 = OpTypeStruct %_ptr_PhysicalStorageBuffer__struct_10
+%_ptr_PushConstant__struct_20 = OpTypePointer PushConstant %_struct_20
+         %21 = OpVariable %_ptr_PushConstant__struct_20 PushConstant
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+%_ptr_PushConstant__ptr_PhysicalStorageBuffer__struct_10 = OpTypePointer PushConstant %_ptr_PhysicalStorageBuffer__struct_10
+       %bool = OpTypeBool
+%_ptr_PhysicalStorageBuffer_uint = OpTypePointer PhysicalStorageBuffer %uint
+      %int_1 = OpConstant %int 1
+%_ptr_PhysicalStorageBuffer_v4float = OpTypePointer PhysicalStorageBuffer %v4float
+    %float_2 = OpConstant %float 2
+          %1 = OpFunction %void None %5
+         %23 = OpLabel
+         %27 = OpAccessChain %_ptr_PushConstant__ptr_PhysicalStorageBuffer__struct_10 %21 %int_0
+         %28 = OpLoad %_ptr_PhysicalStorageBuffer__struct_10 %27
+               OpStore %13 %28
+         %29 = OpLoad %v3uint %gl_GlobalInvocationID
+         %30 = OpCompositeExtract %uint %29 0
+               OpStore %16 %30
+         %32 = OpLoad %uint %16
+         %33 = OpLoad %_ptr_PhysicalStorageBuffer__struct_10 %13
+         %35 = OpAccessChain %_ptr_PhysicalStorageBuffer_uint %33 %int_0
+         %36 = OpLoad %uint %35 Aligned 4
+         %37 = OpSLessThan %bool %32 %36
+               OpSelectionMerge %39 None
+               OpBranchConditional %37 %38 %39
+         %38 = OpLabel
+         %40 = OpLoad %_ptr_PhysicalStorageBuffer__struct_10 %13
+         %42 = OpLoad %uint %16
+         %44 = OpAccessChain %_ptr_PhysicalStorageBuffer_v4float %40 %int_1 %42
+         %45 = OpLoad %v4float %44 Aligned 16
+               OpStore %18 %45
+         %46 = OpLoad %v4float %18
+         %48 = OpCompositeConstruct %v4float %float_2 %float_2 %float_2 %float_2
+         %49 = OpFMul %v4float %46 %48
+         %50 = OpLoad %_ptr_PhysicalStorageBuffer__struct_10 %13
+         %51 = OpLoad %uint %16
+         %52 = OpAccessChain %_ptr_PhysicalStorageBuffer_v4float %50 %int_1 %51
+               OpStore %52 %49 Aligned 16
+               OpBranch %39
+         %39 = OpLabel
+               OpReturn
+               OpFunctionEnd

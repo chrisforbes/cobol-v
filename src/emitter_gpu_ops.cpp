@@ -109,7 +109,7 @@ void Emitter::emitRayQueryInquire(const InquireStatementNode* inquire) {
     emitOp(op, operands);
 
     uint32_t destPtr = emitExpression(*inquire->destination, 0, true);
-    emitOp(spirv::OpStore, {destPtr, resId});
+    emitStore(destPtr, resId);
 }
 
 void Emitter::emitRead(const ReadNode* read) {
@@ -278,7 +278,10 @@ void Emitter::emitRead(const ReadNode* read) {
     if (sampledValId != 0) {
         if (auto identTarget = dynamic_cast<const IdentifierNode*>(read->target.get())) {
             uint32_t targetVarId = lookupVariableId(identTarget->name);
-            emitOp(spirv::OpStore, {targetVarId, sampledValId});
+            emitStore(targetVarId, sampledValId);
+        } else {
+            uint32_t targetVarId = emitExpression(*read->target, 0, true);
+            emitStore(targetVarId, sampledValId);
         }
     }
 }
@@ -370,7 +373,7 @@ void Emitter::emitAtomicOp(const AtomicOpNode* atomic) {
 
     if (atomic->destination) {
         uint32_t targetPtr = emitExpression(*atomic->destination, 0, true);
-        emitOp(spirv::OpStore, {targetPtr, resId});
+        emitStore(targetPtr, resId);
     }
 }
 
@@ -457,7 +460,7 @@ void Emitter::emitCohortOp(const CohortOpNode* cohort) {
     }
 
     uint32_t destPtrId = emitExpression(*cohort->destination, 0, true);
-    emitOp(spirv::OpStore, {destPtrId, resId});
+    emitStore(destPtrId, resId);
 }
 
 void Emitter::emitSyncStatement(const SyncStatementNode* sync) {
@@ -522,7 +525,7 @@ void Emitter::emitInquireStatement(const InquireStatementNode* inquire) {
     }
 
     uint32_t destPtr = emitExpression(*inquire->destination, 0, true);
-    emitOp(spirv::OpStore, {destPtr, resId});
+    emitStore(destPtr, resId);
 }
 
 void Emitter::emitInterpolate(const InterpolateNode* interp) {
@@ -557,7 +560,7 @@ void Emitter::emitInterpolate(const InterpolateNode* interp) {
     }
     
     uint32_t destPtr = emitExpression(*interp->destination, 0, true);
-    emitOp(spirv::OpStore, {destPtr, resId});
+    emitStore(destPtr, resId);
 }
 
 } // namespace cobolv

@@ -48,6 +48,7 @@ private:
     std::unique_ptr<SectionNode> parseSection();
     std::unique_ptr<StatementNode> parseStatement();
     std::unique_ptr<StatementNode> parseMoveStatement();
+    std::unique_ptr<StatementNode> parseSetStatement();
     std::unique_ptr<StatementNode> parseComputeStatement();
     std::unique_ptr<StatementNode> parseIfStatement();
     std::unique_ptr<StatementNode> parsePerformStatement();
