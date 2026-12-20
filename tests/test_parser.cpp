@@ -307,3 +307,57 @@ TEST(ParserTest, ParseBufferDeviceAddress) {
     ASSERT_NE(s2, nullptr); EXPECT_EQ(s2->mode, SetAddressNode::Mode::DOWN_BY);
     ASSERT_NE(m3, nullptr); EXPECT_NE(dynamic_cast<const AddressOfNode*>(m3->source.get()), nullptr);
 }
+
+TEST(ParserTest, ParseTypedefAndTypeBased) {
+    std::string source = R"(
+        IDENTIFICATION DIVISION.
+        PROGRAM-ID. TYPEDEF-PARSE.
+        DATA DIVISION.
+        LINKAGE SECTION.
+        01 NODE-T IS TYPEDEF LAYOUT IS STD430.
+            05 VAL PIC FLOAT.
+            05 NEXT-P USAGE IS POINTER TO NODE-T.
+        01 CURR-NODE TYPE NODE-T BASED.
+        01 NEXT-NODE BASED TYPE NODE-T.
+        PROCEDURE DIVISION.
+            MAIN-LOGIC.
+                SET ADDRESS OF NEXT-NODE TO NEXT-P OF CURR-NODE.
+                GOBACK.
+    )";
+
+    Lexer lexer(source);
+    auto tokens = lexer.tokenize();
+    Parser parser(tokens);
+    auto ast = parser.parse();
+    ASSERT_NE(ast, nullptr);
+
+    const SectionNode* linkage = nullptr;
+    for (const auto& div : ast->divisions) {
+        if (div->divisionType == TokenType::DATA) {
+            for (const auto& sec : div->sections) {
+                if (sec->getSectionType() == SectionType::LINKAGE) linkage = sec.get();
+            }
+        }
+    }
+    ASSERT_NE(linkage, nullptr);
+    ASSERT_EQ(linkage->children.size(), 3u);
+
+    auto td = dynamic_cast<const DataItemNode*>(linkage->children[0].get());
+    auto w1 = dynamic_cast<const DataItemNode*>(linkage->children[1].get());
+    auto w2 = dynamic_cast<const DataItemNode*>(linkage->children[2].get());
+    ASSERT_NE(td, nullptr);
+    ASSERT_NE(w1, nullptr);
+    ASSERT_NE(w2, nullptr);
+
+    EXPECT_TRUE(td->isTypedef);
+    EXPECT_FALSE(td->isBased);
+    EXPECT_EQ(td->children.size(), 2u);
+
+    EXPECT_TRUE(w1->isBased);
+    EXPECT_EQ(w1->typeName, "NODE-T");
+    EXPECT_TRUE(w1->children.empty());
+
+    EXPECT_TRUE(w2->isBased);
+    EXPECT_EQ(w2->typeName, "NODE-T");
+    EXPECT_TRUE(w2->children.empty());
+}

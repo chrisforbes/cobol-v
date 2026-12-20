@@ -364,6 +364,8 @@ public:
     bool isPointer = false;
     std::string pointerTo;
     bool isBased = false;
+    bool isTypedef = false;
+    std::string typeName;
     LayoutType layout = LayoutType::DEFAULT;
     bool isBuiltIn = false;
     int location = -1;

@@ -342,7 +342,7 @@ std::unique_ptr<SectionNode> Parser::parseLinkageSection() {
             if (currentGroup && item->level > currentGroup->level) {
                 currentGroup->children.push_back(std::move(item));
             } else {
-                currentGroup = item->isBased ? item.get() : nullptr;
+                currentGroup = (item->isBased || item->isTypedef) && item->typeName.empty() ? item.get() : nullptr;
                 section->children.push_back(std::move(item));
             }
         } else {
@@ -468,48 +468,53 @@ std::unique_ptr<DataItemNode> Parser::parseDataItem() {
         }
     }
 
-    if (match(TokenType::BASED)) {
-        item->isBased = true;
-    }
-
-    if (match(TokenType::LAYOUT)) {
-        consume(TokenType::IS, "Expected IS after LAYOUT");
-        if (match(TokenType::STD140)) item->layout = LayoutType::STD140;
-        else if (match(TokenType::STD430)) item->layout = LayoutType::STD430;
-        else if (match(TokenType::SCALAR)) item->layout = LayoutType::SCALAR;
-        else throw std::runtime_error("Expected STD140, STD430, or SCALAR after LAYOUT IS");
-    }
-
-    if (match(TokenType::IS)) {
-        if (match(TokenType::BUILT_IN)) {
-            item->isBuiltIn = true;
-        }
-    }
-    
-    if (match(TokenType::LOCATION)) {
-        item->location = std::stoi(consume(TokenType::NUMBER, "Expected location number").lexeme);
-    }
-
-    if (match(TokenType::OCCURS)) {
-        if (checkContextual("UNBOUNDED")) {
+    // Parse optional clauses (TYPE, BASED, IS TYPEDEF, IS BUILT-IN, LAYOUT IS, LOCATION, OCCURS, INTERPOLATION, VALUE)
+    // Loop allows natural COBOL clause orders like "TYPE NODE-T BASED" or "BASED TYPE NODE-T" or "IS TYPEDEF LAYOUT IS SCALAR".
+    while (!isAtEnd() && !check(TokenType::PERIOD)) {
+        if (checkContextual("TYPE")) {
             advance();
-            item->isUnbounded = true;
+            item->typeName = consumeIdentifier("Expected typedef name after TYPE").lexeme;
+        } else if (checkContextual("TYPEDEF")) {
+            advance();
+            item->isTypedef = true;
+        } else if (match(TokenType::BASED)) {
+            item->isBased = true;
+        } else if (match(TokenType::LAYOUT)) {
+            consume(TokenType::IS, "Expected IS after LAYOUT");
+            if (match(TokenType::STD140)) item->layout = LayoutType::STD140;
+            else if (match(TokenType::STD430)) item->layout = LayoutType::STD430;
+            else if (match(TokenType::SCALAR)) item->layout = LayoutType::SCALAR;
+            else throw std::runtime_error("Expected STD140, STD430, or SCALAR after LAYOUT IS");
+        } else if (match(TokenType::IS)) {
+            if (match(TokenType::BUILT_IN)) {
+                item->isBuiltIn = true;
+            } else if (checkContextual("TYPEDEF")) {
+                advance();
+                item->isTypedef = true;
+            } else {
+                throw std::runtime_error("Expected BUILT-IN or TYPEDEF after IS (line " + std::to_string(peek().line) + ")");
+            }
+        } else if (match(TokenType::LOCATION)) {
+            item->location = std::stoi(consume(TokenType::NUMBER, "Expected location number").lexeme);
+        } else if (match(TokenType::OCCURS)) {
+            if (checkContextual("UNBOUNDED")) {
+                advance();
+                item->isUnbounded = true;
+            } else {
+                item->occursCount = std::stoi(consume(TokenType::NUMBER, "Expected occurs count or UNBOUNDED").lexeme);
+            }
+            consume(TokenType::TIMES, "Expected TIMES after occurs count");
+        } else if (match(TokenType::INTERPOLATION)) {
+            consume(TokenType::IS, "Expected IS after INTERPOLATION");
+            if (match(TokenType::FLAT)) item->interpolation = InterpolationMode::FLAT;
+            else if (match(TokenType::NOPERSPECTIVE)) item->interpolation = InterpolationMode::NOPERSPECTIVE;
+            else if (match(TokenType::SMOOTH)) item->interpolation = InterpolationMode::SMOOTH;
+            else throw std::runtime_error("Expected FLAT, NOPERSPECTIVE, or SMOOTH after INTERPOLATION IS");
+        } else if (match(TokenType::VALUE)) {
+            item->initialValue = parseExpression();
         } else {
-            item->occursCount = std::stoi(consume(TokenType::NUMBER, "Expected occurs count or UNBOUNDED").lexeme);
+            break;
         }
-        consume(TokenType::TIMES, "Expected TIMES after occurs count");
-    }
-    
-    if (match(TokenType::INTERPOLATION)) {
-        consume(TokenType::IS, "Expected IS after INTERPOLATION");
-        if (match(TokenType::FLAT)) item->interpolation = InterpolationMode::FLAT;
-        else if (match(TokenType::NOPERSPECTIVE)) item->interpolation = InterpolationMode::NOPERSPECTIVE;
-        else if (match(TokenType::SMOOTH)) item->interpolation = InterpolationMode::SMOOTH;
-        else throw std::runtime_error("Expected FLAT, NOPERSPECTIVE, or SMOOTH after INTERPOLATION IS");
-    }
-    
-    if (match(TokenType::VALUE)) {
-        item->initialValue = parseExpression();
     }
     
     consume(TokenType::PERIOD, "Expected '.' after data item");

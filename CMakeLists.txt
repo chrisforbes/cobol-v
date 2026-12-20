@@ -175,5 +175,18 @@ if (WIN32)
         )
         add_executable(bda_tree_runner demo/bda_tree/runner.cpp "${BDA_TREE_SPV}")
         target_link_libraries(bda_tree_runner PRIVATE Vulkan::Vulkan)
+
+        # Parallel List Ranking demo (IS TYPEDEF / TYPE + BDA, zero descriptor sets)
+        set(BDA_LIST_RANK_SPV "${CMAKE_CURRENT_BINARY_DIR}/bda_list_rank/list_rank.spv")
+        add_custom_command(
+            OUTPUT "${BDA_LIST_RANK_SPV}"
+            COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/bda_list_rank"
+            COMMAND cobolv "${CMAKE_CURRENT_SOURCE_DIR}/demo/bda_list_rank/list_rank.cob" "${BDA_LIST_RANK_SPV}"
+            ${BDA_TREE_VALIDATE} "$<$<BOOL:${SPIRV_VAL}>:${BDA_LIST_RANK_SPV}>"
+            DEPENDS cobolv "${CMAKE_CURRENT_SOURCE_DIR}/demo/bda_list_rank/list_rank.cob"
+            COMMENT "Compiling BDA list ranking shader list_rank"
+        )
+        add_executable(bda_list_rank_runner demo/bda_list_rank/runner.cpp "${BDA_LIST_RANK_SPV}")
+        target_link_libraries(bda_list_rank_runner PRIVATE Vulkan::Vulkan)
     endif()
 endif()

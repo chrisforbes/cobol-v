@@ -58,11 +58,14 @@ private:
     std::map<std::string, std::set<std::string>> performEdges;
     std::string currentParagraph;
     std::map<std::string, const DataItemNode*> basedRecords;
+    std::map<std::string, const DataItemNode*> typedefRecords;
+    std::map<std::string, std::string> basedRecordTypes; // based record name -> canonical layout name
     std::vector<const DataItemNode*> pointerItems;
     bool inBasedRecord = false;
     void collectParagraphs(const DivisionNode& procedure);
     void validatePerformGraph();
     void validatePointerTargets();
+    const DataItemNode* getBasedLayoutNode(const std::string& recordName) const;
     ShaderStage shaderStage = ShaderStage::COMPUTE;
 
     void visitDivision(const DivisionNode& division);
