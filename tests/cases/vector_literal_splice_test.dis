@@ -1,0 +1,58 @@
+; SPIR-V
+; Version: 1.0
+; Generator: Khronos; 0
+; Bound: 44
+; Schema: 0
+               OpCapability Shader
+          %2 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %1 "MAIN"
+               OpExecutionMode %1 LocalSize 1 1 1
+       %void = OpTypeVoid
+          %4 = OpTypeFunction %void
+      %float = OpTypeFloat 32
+    %v3float = OpTypeVector %float 3
+%_ptr_Private_v3float = OpTypePointer Private %v3float
+ %float_0_25 = OpConstant %float 0.25
+  %float_0_5 = OpConstant %float 0.5
+ %float_0_75 = OpConstant %float 0.75
+         %12 = OpConstantComposite %v3float %float_0_25 %float_0_5 %float_0_75
+          %7 = OpVariable %_ptr_Private_v3float Private %12
+    %v2float = OpTypeVector %float 2
+%_ptr_Private_v2float = OpTypePointer Private %v2float
+    %float_0 = OpConstant %float 0
+    %float_1 = OpConstant %float 1
+         %18 = OpConstantComposite %v2float %float_0 %float_1
+         %14 = OpVariable %_ptr_Private_v2float Private %18
+        %int = OpTypeInt 32 1
+      %v2int = OpTypeVector %int 2
+%_ptr_Private_v2int = OpTypePointer Private %v2int
+      %int_3 = OpConstant %int 3
+      %int_4 = OpConstant %int 4
+         %25 = OpConstantComposite %v2int %int_3 %int_4
+         %21 = OpVariable %_ptr_Private_v2int Private %25
+    %v4float = OpTypeVector %float 4
+%_ptr_Private_v4float = OpTypePointer Private %v4float
+         %27 = OpVariable %_ptr_Private_v4float Private
+      %v3int = OpTypeVector %int 3
+%_ptr_Private_v3int = OpTypePointer Private %v3int
+         %30 = OpVariable %_ptr_Private_v3int Private
+      %int_7 = OpConstant %int 7
+          %1 = OpFunction %void None %4
+         %32 = OpLabel
+         %33 = OpLoad %v3float %7
+         %34 = OpCompositeConstruct %v4float %33 %float_1
+               OpStore %27 %34
+         %35 = OpLoad %v2float %14
+         %36 = OpCompositeConstruct %v4float %float_0_5 %35 %float_0_5
+               OpStore %27 %36
+         %37 = OpLoad %v2float %14
+         %38 = OpLoad %v3float %7
+         %39 = OpVectorShuffle %v2float %38 %38 0 1
+         %40 = OpCompositeConstruct %v4float %37 %39
+               OpStore %27 %40
+         %41 = OpLoad %v2int %21
+         %43 = OpCompositeConstruct %v3int %41 %int_7
+               OpStore %30 %43
+               OpReturn
+               OpFunctionEnd

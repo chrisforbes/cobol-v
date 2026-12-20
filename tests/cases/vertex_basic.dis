@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.0
 ; Generator: Khronos; 0
-; Bound: 25
+; Bound: 24
 ; Schema: 0
                OpCapability Shader
           %2 = OpExtInstImport "GLSL.std.450"
@@ -28,14 +28,13 @@
 %_ptr_Input_int = OpTypePointer Input %int
 %gl_VertexIndex = OpVariable %_ptr_Input_int Input
     %float_1 = OpConstant %float 1
-      %v2int = OpTypeVector %int 2
           %1 = OpFunction %void None %9
          %18 = OpLabel
          %19 = OpLoad %v3float %3
          %20 = OpVectorShuffle %v3float %19 %19 0 1 2
          %22 = OpCompositeConstruct %v4float %20 %float_1
                OpStore %gl_Position %22
-         %24 = OpLoad %v4float %4
-               OpStore %5 %24
+         %23 = OpLoad %v4float %4
+               OpStore %5 %23
                OpReturn
                OpFunctionEnd

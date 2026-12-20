@@ -287,6 +287,11 @@ Vectors can be initialized or constructed inline using parentheses and comma-sep
 01 V1 PIC V(3) VALUE (1.0, 2.0, 3.0).
 MOVE (0.0, 0.0, 0.0, 1.0) TO COLOR.
 ```
+An element may itself be a vector, whose components are spliced in place (as with GLSL's `vec4(v, 1.0)`). The literal's width is the total number of components, and its component type is that of the first element.
+```cobol
+MOVE (RGB-COLOR, 1.0) TO COLOR.      *> V(3) + scalar -> V(4)
+MOVE (X Y OF A, Z W OF B) TO MIXED.  *> V(2) + V(2) -> V(4)
+```
 
 ### 2.4 Array Subscripting
 Array elements are accessed using parentheses following the identifier. 
