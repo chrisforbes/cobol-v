@@ -10,6 +10,10 @@ set(CORE_SOURCES
     src/parser.cpp
     src/semantics.cpp
     src/emitter.cpp
+    src/emitter_types.cpp
+    src/emitter_statements.cpp
+    src/emitter_gpu_ops.cpp
+    src/emitter_expressions.cpp
     src/builtins.cpp
 )
 
