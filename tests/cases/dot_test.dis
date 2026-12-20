@@ -1,0 +1,59 @@
+; SPIR-V
+; Version: 1.0
+; Generator: Khronos; 0
+; Bound: 45
+; Schema: 0
+               OpCapability Shader
+          %2 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %1 "MAIN"
+               OpExecutionMode %1 LocalSize 1 1 1
+       %void = OpTypeVoid
+          %4 = OpTypeFunction %void
+      %float = OpTypeFloat 32
+    %v2float = OpTypeVector %float 2
+%_ptr_Private_v2float = OpTypePointer Private %v2float
+    %float_1 = OpConstant %float 1
+    %float_2 = OpConstant %float 2
+         %11 = OpConstantComposite %v2float %float_1 %float_2
+          %7 = OpVariable %_ptr_Private_v2float Private %11
+    %v3float = OpTypeVector %float 3
+%_ptr_Private_v3float = OpTypePointer Private %v3float
+    %float_3 = OpConstant %float 3
+         %16 = OpConstantComposite %v3float %float_1 %float_2 %float_3
+         %13 = OpVariable %_ptr_Private_v3float Private %16
+    %float_4 = OpConstant %float 4
+    %float_5 = OpConstant %float 5
+    %float_6 = OpConstant %float 6
+         %21 = OpConstantComposite %v3float %float_4 %float_5 %float_6
+         %17 = OpVariable %_ptr_Private_v3float Private %21
+    %v4float = OpTypeVector %float 4
+%_ptr_Private_v4float = OpTypePointer Private %v4float
+         %25 = OpConstantComposite %v4float %float_1 %float_2 %float_3 %float_4
+         %23 = OpVariable %_ptr_Private_v4float Private %25
+%_ptr_Private_float = OpTypePointer Private %float
+         %26 = OpVariable %_ptr_Private_float Private
+          %1 = OpFunction %void None %4
+         %28 = OpLabel
+         %29 = OpLoad %v2float %7
+         %30 = OpLoad %v2float %7
+         %31 = OpDot %float %29 %30
+               OpStore %26 %31
+         %32 = OpLoad %v3float %13
+         %33 = OpLoad %v3float %17
+         %34 = OpDot %float %32 %33
+               OpStore %26 %34
+         %35 = OpLoad %v4float %23
+         %36 = OpLoad %v3float %13
+         %37 = OpCompositeConstruct %v4float %36 %float_1
+         %38 = OpDot %float %35 %37
+               OpStore %26 %38
+         %39 = OpLoad %v3float %13
+         %40 = OpLoad %v3float %17
+         %41 = OpFSub %v3float %39 %40
+         %42 = OpLoad %v4float %23
+         %43 = OpVectorShuffle %v3float %42 %42 0 1 2
+         %44 = OpDot %float %41 %43
+               OpStore %26 %44
+               OpReturn
+               OpFunctionEnd

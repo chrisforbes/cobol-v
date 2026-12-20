@@ -370,6 +370,18 @@ The primary means of data transfer and arithmetic.
   - Supports advanced linear algebra operations via the `*` operator (Matrix * Vector, Vector * Matrix, and Matrix * Matrix multiplications).
   - Both `COMPUTE` and `MOVE` may assign to output built-in variables (such as `GPU-POSITION`).
 
+### 3.1.1 Math Functions
+Math functions are invoked with `CALL`, writing their result to the `GIVING` target.
+```cobol
+CALL NORMALIZE USING DIRECTION GIVING UNIT-DIRECTION.
+CALL DOT USING NORMAL, LIGHT-DIR GIVING INTENSITY.
+CALL CLAMP USING VALUE-IN, 0.0, 1.0 GIVING VALUE-OUT.
+```
+- **GLSL.std.450**: `ROUND`, `TRUNC`, `ABS`, `SIGN`, `FLOOR`, `CEIL`, `FRACT`, `SIN`, `COS`, `TAN`, `ASIN`, `ACOS`, `ATAN`, `POW`, `EXP`, `LOG`, `SQRT`, `INVERSESQRT`, `MIN`, `MAX`, `CLAMP`, `MIX`, `STEP`, `SMOOTHSTEP`, `LENGTH`, `DISTANCE`, `CROSS`, `NORMALIZE`, `FACEFORWARD`, `REFLECT`, `REFRACT`. The result type is that of the `GIVING` target.
+- **Destructuring**: `FREXP` and `MODF` take two `GIVING` targets, in result order: `CALL MODF USING X GIVING FRACTION, WHOLE.` and `CALL FREXP USING X GIVING SIGNIFICAND, EXPONENT.`
+- **DOT**: `CALL DOT USING a, b GIVING s.` takes two float vectors of the same size and gives a scalar float (`OpDot`).
+- **Derivatives**: see 1.2.2.
+
 ### 3.2 READ Statement
 Used for texture sampling and storage image random-access reading.
 - **Combined Sampler**: `READ [image-name] AT [coords] [WITH PROJECTION] [COMPARING WITH [ref-val]] [WITH GRADIENTS ([dx], [dy])] [AT LOD [lod-expr]] INTO [target].`
