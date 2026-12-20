@@ -17,6 +17,7 @@ class AstDumper {
             case BaseType::INT: s = "INT"; break;
             case BaseType::UINT: s = "UINT"; break;
             case BaseType::BOOL: s = "BOOL"; break;
+            case BaseType::RAY_QUERY: s = "RAY-QUERY"; break;
             default: s = "UNKNOWN"; break;
         }
         if (dt.vectorSize > 0) s += "V(" + std::to_string(dt.vectorSize) + ")";
@@ -219,7 +220,11 @@ public:
             }
             indentLevel--;
         } else if (auto inq = dynamic_cast<const InquireStatementNode*>(&stmt)) {
-            indent(); std::cout << "INQUIRE " << inq->resourceName << " FOR " << (int)inq->queryType << "\n";
+            indent(); std::cout << "INQUIRE " << inq->resourceName;
+            if (inq->intersection == RayQueryIntersection::CANDIDATE) std::cout << " CANDIDATE";
+            else if (inq->intersection == RayQueryIntersection::COMMITTED) std::cout << " COMMITTED";
+            if (inq->queryType == InquireQueryType::RAY_QUERY) std::cout << " FOR " << inq->rayPropertyName << "\n";
+            else std::cout << " FOR " << (int)inq->queryType << "\n";
             indentLevel++;
             if (inq->lod) {
                 indent(); std::cout << "LOD:\n";
@@ -234,6 +239,44 @@ public:
             indent(); std::cout << "GOBACK\n";
         } else if (auto ds = dynamic_cast<const DiscardNode*>(&stmt)) {
             indent(); std::cout << "DISCARD\n";
+        } else if (auto st = dynamic_cast<const RayQueryStartNode*>(&stmt)) {
+            indent(); std::cout << "START " << st->queryName << " ON " << st->sceneName << "\n";
+            indentLevel++;
+            indent(); std::cout << "FROM:\n";
+            indentLevel++; dumpExpression(*st->origin); indentLevel--;
+            indent(); std::cout << "TOWARDS:\n";
+            indentLevel++; dumpExpression(*st->direction); indentLevel--;
+            indent(); std::cout << "RANGE:\n";
+            indentLevel++; dumpExpression(*st->tMin); dumpExpression(*st->tMax); indentLevel--;
+            if (!st->flagNames.empty()) {
+                indent(); std::cout << "FLAGS:";
+                for (auto const& f : st->flagNames) std::cout << " " << f;
+                std::cout << "\n";
+            }
+            if (st->cullMask) {
+                indent(); std::cout << "CULL-MASK:\n";
+                indentLevel++; dumpExpression(*st->cullMask); indentLevel--;
+            }
+            indentLevel--;
+        } else if (auto rq = dynamic_cast<const RayQueryReadNode*>(&stmt)) {
+            indent(); std::cout << "READ " << rq->queryName << " NEXT CANDIDATE\n";
+            indentLevel++;
+            if (!rq->atEnd.empty()) {
+                indent(); std::cout << "AT END\n";
+                indentLevel++; for (auto const& s : rq->atEnd) dumpStatement(*s); indentLevel--;
+            }
+            if (!rq->notAtEnd.empty()) {
+                indent(); std::cout << "NOT AT END\n";
+                indentLevel++; for (auto const& s : rq->notAtEnd) dumpStatement(*s); indentLevel--;
+            }
+            indentLevel--;
+        } else if (auto cf = dynamic_cast<const RayQueryConfirmNode*>(&stmt)) {
+            indent(); std::cout << "CONFIRM " << cf->queryName << "\n";
+        } else if (auto gen = dynamic_cast<const RayQueryGenerateNode*>(&stmt)) {
+            indent(); std::cout << "GENERATE " << gen->queryName << " AT DISTANCE\n";
+            indentLevel++; dumpExpression(*gen->hitT); indentLevel--;
+        } else if (auto term = dynamic_cast<const RayQueryTerminateNode*>(&stmt)) {
+            indent(); std::cout << "TERMINATE " << term->queryName << "\n";
         } else {
             indent(); std::cout << "Statement (Other)\n";
         }

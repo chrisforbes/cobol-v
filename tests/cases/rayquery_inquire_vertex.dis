@@ -1,0 +1,132 @@
+; SPIR-V
+; Version: 1.4
+; Generator: Khronos; 0
+; Bound: 91
+; Schema: 0
+               OpCapability Shader
+               OpCapability Matrix
+               OpCapability RayQueryKHR
+               OpExtension "SPV_KHR_ray_query"
+          %2 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Vertex %1 "MAIN" %3 %gl_Position %5 %16 %18 %24 %28 %30 %32 %33 %34 %35 %36 %38 %41 %43 %44 %45 %47 %49 %50 %51 %52 %53
+               OpDecorate %3 Location 0
+               OpDecorate %gl_Position BuiltIn Position
+               OpDecorate %5 DescriptorSet 1
+               OpDecorate %5 Binding 3
+          %6 = OpTypeAccelerationStructureKHR
+%_ptr_UniformConstant_6 = OpTypePointer UniformConstant %6
+          %5 = OpVariable %_ptr_UniformConstant_6 UniformConstant
+       %void = OpTypeVoid
+          %9 = OpTypeFunction %void
+      %float = OpTypeFloat 32
+    %v3float = OpTypeVector %float 3
+%_ptr_Input_v3float = OpTypePointer Input %v3float
+          %3 = OpVariable %_ptr_Input_v3float Input
+    %v4float = OpTypeVector %float 4
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+%gl_Position = OpVariable %_ptr_Output_v4float Output
+         %15 = OpTypeRayQueryKHR
+%_ptr_Private_15 = OpTypePointer Private %15
+         %16 = OpVariable %_ptr_Private_15 Private
+%_ptr_Private_v3float = OpTypePointer Private %v3float
+    %float_0 = OpConstant %float 0
+    %float_1 = OpConstant %float 1
+         %22 = OpConstantComposite %v3float %float_0 %float_1 %float_0
+         %18 = OpVariable %_ptr_Private_v3float Private %22
+        %int = OpTypeInt 32 1
+%_ptr_Private_int = OpTypePointer Private %int
+     %int_15 = OpConstant %int 15
+         %24 = OpVariable %_ptr_Private_int Private %int_15
+       %uint = OpTypeInt 32 0
+%_ptr_Private_uint = OpTypePointer Private %uint
+         %28 = OpVariable %_ptr_Private_uint Private
+%_ptr_Private_float = OpTypePointer Private %float
+         %30 = OpVariable %_ptr_Private_float Private
+         %32 = OpVariable %_ptr_Private_int Private
+         %33 = OpVariable %_ptr_Private_int Private
+         %34 = OpVariable %_ptr_Private_uint Private
+         %35 = OpVariable %_ptr_Private_int Private
+         %36 = OpVariable %_ptr_Private_int Private
+    %v2float = OpTypeVector %float 2
+%_ptr_Private_v2float = OpTypePointer Private %v2float
+         %38 = OpVariable %_ptr_Private_v2float Private
+       %bool = OpTypeBool
+%_ptr_Private_bool = OpTypePointer Private %bool
+         %41 = OpVariable %_ptr_Private_bool Private
+         %43 = OpVariable %_ptr_Private_bool Private
+         %44 = OpVariable %_ptr_Private_v3float Private
+         %45 = OpVariable %_ptr_Private_v3float Private
+%mat4v3float = OpTypeMatrix %v3float 4
+%_ptr_Private_mat4v3float = OpTypePointer Private %mat4v3float
+         %47 = OpVariable %_ptr_Private_mat4v3float Private
+         %49 = OpVariable %_ptr_Private_mat4v3float Private
+         %50 = OpVariable %_ptr_Private_float Private
+         %51 = OpVariable %_ptr_Private_uint Private
+         %52 = OpVariable %_ptr_Private_v3float Private
+         %53 = OpVariable %_ptr_Private_v3float Private
+    %uint_34 = OpConstant %uint 34
+   %float_10 = OpConstant %float 10
+     %uint_0 = OpConstant %uint 0
+     %uint_1 = OpConstant %uint 1
+      %v2int = OpTypeVector %int 2
+          %1 = OpFunction %void None %9
+         %54 = OpLabel
+         %55 = OpLoad %6 %5
+         %57 = OpLoad %int %24
+         %58 = OpLoad %v3float %3
+         %59 = OpLoad %v3float %18
+               OpRayQueryInitializeKHR %16 %55 %uint_34 %57 %58 %float_0 %59 %float_10
+         %61 = OpRayQueryProceedKHR %bool %16
+               OpSelectionMerge %63 None
+               OpBranchConditional %61 %62 %63
+         %62 = OpLabel
+         %64 = OpRayQueryGetIntersectionTypeKHR %uint %16 %uint_0
+               OpStore %28 %64
+         %66 = OpRayQueryGetIntersectionCandidateAABBOpaqueKHR %bool %16
+               OpStore %43 %66
+         %67 = OpRayQueryGetIntersectionTKHR %float %16 %uint_0
+               OpStore %30 %67
+         %68 = OpRayQueryGetIntersectionBarycentricsKHR %v2float %16 %uint_0
+               OpStore %38 %68
+               OpBranch %63
+         %63 = OpLabel
+         %69 = OpRayQueryGetIntersectionTKHR %float %16 %uint_1
+               OpStore %30 %69
+         %71 = OpRayQueryGetIntersectionInstanceCustomIndexKHR %int %16 %uint_1
+               OpStore %32 %71
+         %72 = OpRayQueryGetIntersectionInstanceIdKHR %int %16 %uint_1
+               OpStore %33 %72
+         %73 = OpRayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetKHR %uint %16 %uint_1
+               OpStore %34 %73
+         %74 = OpRayQueryGetIntersectionGeometryIndexKHR %int %16 %uint_1
+               OpStore %35 %74
+         %75 = OpRayQueryGetIntersectionPrimitiveIndexKHR %int %16 %uint_1
+               OpStore %36 %75
+         %76 = OpRayQueryGetIntersectionBarycentricsKHR %v2float %16 %uint_1
+               OpStore %38 %76
+         %77 = OpRayQueryGetIntersectionFrontFaceKHR %bool %16 %uint_1
+               OpStore %41 %77
+         %78 = OpRayQueryGetIntersectionObjectRayDirectionKHR %v3float %16 %uint_1
+               OpStore %44 %78
+         %79 = OpRayQueryGetIntersectionObjectRayOriginKHR %v3float %16 %uint_1
+               OpStore %45 %79
+         %80 = OpRayQueryGetIntersectionObjectToWorldKHR %mat4v3float %16 %uint_1
+               OpStore %47 %80
+         %81 = OpRayQueryGetIntersectionWorldToObjectKHR %mat4v3float %16 %uint_1
+               OpStore %49 %81
+         %82 = OpRayQueryGetRayTMinKHR %float %16
+               OpStore %50 %82
+         %83 = OpRayQueryGetRayFlagsKHR %uint %16
+               OpStore %51 %83
+         %84 = OpRayQueryGetWorldRayDirectionKHR %v3float %16
+               OpStore %52 %84
+         %85 = OpRayQueryGetWorldRayOriginKHR %v3float %16
+               OpStore %53 %85
+         %86 = OpLoad %v3float %53
+         %87 = OpVectorShuffle %v3float %86 %86 0 1 2
+         %88 = OpLoad %float %30
+         %89 = OpCompositeConstruct %v4float %87 %88
+               OpStore %gl_Position %89
+               OpReturn
+               OpFunctionEnd

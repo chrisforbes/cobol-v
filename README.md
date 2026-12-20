@@ -48,4 +48,4 @@ For more details of the full language supported, see `docs/language_spec.md`.
 
 The compiler writes binary .spv files, ready to be consumed by a Vulkan application. If the output file name is omitted, it defaults to `output.spv` in the current directory.
 
-The target SPIR-V dialect is SPIRV 1.3 for the Vulkan 1.1 environment. Some features (relaxed block layouts) will require a Vulkan implementation supporting version 1.2, or the relaxed layout extensions.
+The target SPIR-V dialect is SPIRV 1.3 for the Vulkan 1.1 environment. Some features (relaxed block layouts) will require a Vulkan implementation supporting version 1.2, or the relaxed layout extensions. Programs that use ray queries are emitted as SPIR-V 1.4, and require Vulkan 1.2 (or Vulkan 1.1 with `VK_KHR_spirv_1_4`) plus `VK_KHR_ray_query`.

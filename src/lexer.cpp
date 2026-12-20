@@ -187,7 +187,24 @@ const std::map<std::string, TokenType> Lexer::keywords = {
     {"INTERPOLATION", TokenType::INTERPOLATION},
     {"FLAT", TokenType::FLAT},
     {"NOPERSPECTIVE", TokenType::NOPERSPECTIVE},
-    {"SMOOTH", TokenType::SMOOTH}
+    {"SMOOTH", TokenType::SMOOTH},
+    {"ACCELERATION-STRUCTURE", TokenType::ACCELERATION_STRUCTURE},
+    {"RAY-QUERY", TokenType::RAY_QUERY},
+    {"START", TokenType::START},
+    {"ON", TokenType::ON},
+    {"TOWARDS", TokenType::TOWARDS},
+    {"RANGE", TokenType::RANGE},
+    {"THRU", TokenType::THRU},
+    {"FLAGS", TokenType::FLAGS},
+    {"CULL-MASK", TokenType::CULL_MASK},
+    {"NEXT", TokenType::NEXT},
+    {"CANDIDATE", TokenType::CANDIDATE},
+    {"COMMITTED", TokenType::COMMITTED},
+    {"END", TokenType::END},
+    {"END-READ", TokenType::END_READ},
+    {"CONFIRM", TokenType::CONFIRM},
+    {"GENERATE", TokenType::GENERATE},
+    {"TERMINATE", TokenType::TERMINATE}
 };
 
 Lexer::Lexer(const std::string& source) : source(source) {}

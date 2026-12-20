@@ -1,0 +1,71 @@
+; SPIR-V
+; Version: 1.4
+; Generator: Khronos; 0
+; Bound: 45
+; Schema: 0
+               OpCapability Shader
+               OpCapability RayQueryKHR
+               OpExtension "SPV_KHR_ray_query"
+          %2 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %1 "MAIN" %3 %4 %5 %6 %17 %20
+               OpExecutionMode %1 OriginUpperLeft
+               OpDecorate %3 Location 0
+               OpDecorate %4 Location 1
+               OpDecorate %5 Location 0
+               OpDecorate %6 DescriptorSet 0
+               OpDecorate %6 Binding 0
+          %7 = OpTypeAccelerationStructureKHR
+%_ptr_UniformConstant_7 = OpTypePointer UniformConstant %7
+          %6 = OpVariable %_ptr_UniformConstant_7 UniformConstant
+       %void = OpTypeVoid
+         %10 = OpTypeFunction %void
+      %float = OpTypeFloat 32
+    %v3float = OpTypeVector %float 3
+%_ptr_Input_v3float = OpTypePointer Input %v3float
+          %3 = OpVariable %_ptr_Input_v3float Input
+          %4 = OpVariable %_ptr_Input_v3float Input
+    %v4float = OpTypeVector %float 4
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+          %5 = OpVariable %_ptr_Output_v4float Output
+         %16 = OpTypeRayQueryKHR
+%_ptr_Private_16 = OpTypePointer Private %16
+         %17 = OpVariable %_ptr_Private_16 Private
+       %uint = OpTypeInt 32 0
+%_ptr_Private_uint = OpTypePointer Private %uint
+         %20 = OpVariable %_ptr_Private_uint Private
+     %uint_5 = OpConstant %uint 5
+   %uint_255 = OpConstant %uint 255
+%float_0_00999999978 = OpConstant %float 0.00999999978
+  %float_100 = OpConstant %float 100
+       %bool = OpTypeBool
+     %uint_1 = OpConstant %uint 1
+        %int = OpTypeInt 32 1
+     %uint_0 = OpConstant %uint 0
+    %float_1 = OpConstant %float 1
+%float_0_100000001 = OpConstant %float 0.100000001
+          %1 = OpFunction %void None %10
+         %22 = OpLabel
+         %23 = OpLoad %7 %6
+         %26 = OpLoad %v3float %3
+         %28 = OpLoad %v3float %4
+               OpRayQueryInitializeKHR %17 %23 %uint_5 %uint_255 %26 %float_0_00999999978 %28 %float_100
+         %31 = OpRayQueryProceedKHR %bool %17
+         %32 = OpRayQueryGetIntersectionTypeKHR %uint %17 %uint_1
+               OpStore %20 %32
+               OpRayQueryTerminateKHR %17
+         %35 = OpLoad %uint %20
+         %37 = OpIEqual %bool %35 %uint_0
+               OpSelectionMerge %40 None
+               OpBranchConditional %37 %38 %39
+         %38 = OpLabel
+         %42 = OpCompositeConstruct %v4float %float_1 %float_1 %float_1 %float_1
+               OpStore %5 %42
+               OpBranch %40
+         %39 = OpLabel
+         %44 = OpCompositeConstruct %v4float %float_0_100000001 %float_0_100000001 %float_0_100000001 %float_1
+               OpStore %5 %44
+               OpBranch %40
+         %40 = OpLabel
+               OpReturn
+               OpFunctionEnd

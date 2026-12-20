@@ -106,3 +106,69 @@ PROCEDURE DIVISION.
     EXPECT_EQ(item2->dataType.matrixRows, 4);
     EXPECT_EQ(item2->dataType.matrixCols, 2);
 }
+
+TEST(ParserTest, ParseRayQueryTraversal) {
+    const std::string source = R"(
+IDENTIFICATION DIVISION.
+PROGRAM-ID. RQ.
+INPUT-OUTPUT SECTION.
+FILE-CONTROL.
+    SELECT SCENE ASSIGN TO "GPU-SCENE-0-0"
+        ORGANIZATION IS ACCELERATION-STRUCTURE.
+DATA DIVISION.
+WORKING-STORAGE SECTION.
+01 Q USAGE IS RAY-QUERY.
+01 DONE-FLAG PIC U.
+PROCEDURE DIVISION.
+    MAIN-LOGIC.
+        START Q ON SCENE FROM O TOWARDS D RANGE 0.0 THRU 9.0
+            WITH FLAGS OPAQUE TERMINATE-ON-FIRST-HIT CULL-MASK 3.
+        READ Q NEXT CANDIDATE
+            AT END MOVE 1 TO DONE-FLAG
+            NOT AT END CONFIRM Q TERMINATE Q
+        END-READ.
+        INQUIRE Q COMMITTED FOR DISTANCE GIVING T.
+        GOBACK.
+)";
+    Lexer lexer(source);
+    auto tokens = lexer.tokenize();
+    Parser parser(tokens);
+    auto program = parser.parse();
+
+    // SELECT organization
+    auto* ioDiv = program->divisions[1].get();
+    auto* sel = dynamic_cast<const SelectNode*>(ioDiv->sections[0]->children[0].get());
+    ASSERT_NE(sel, nullptr);
+    EXPECT_EQ(sel->organization, OrganizationType::ACCELERATION_STRUCTURE);
+
+    // USAGE IS RAY-QUERY
+    auto* dataDiv = program->divisions[2].get();
+    auto* q = dynamic_cast<const DataItemNode*>(dataDiv->sections[0]->children[0].get());
+    ASSERT_NE(q, nullptr);
+    EXPECT_EQ(q->dataType.baseType, BaseType::RAY_QUERY);
+
+    auto& stmts = program->divisions[3]->sections[0]->children;
+    ASSERT_EQ(stmts.size(), 4);
+
+    auto* start = dynamic_cast<const RayQueryStartNode*>(stmts[0].get());
+    ASSERT_NE(start, nullptr);
+    EXPECT_EQ(start->queryName, "Q");
+    EXPECT_EQ(start->sceneName, "SCENE");
+    EXPECT_EQ(start->rayFlags, RayFlags::OPAQUE | RayFlags::TERMINATE_ON_FIRST_HIT);
+    EXPECT_NE(start->cullMask, nullptr);
+
+    // NOT AT END must stop the AT END branch (MOVE's destination must not swallow NOT).
+    auto* read = dynamic_cast<const RayQueryReadNode*>(stmts[1].get());
+    ASSERT_NE(read, nullptr);
+    ASSERT_EQ(read->atEnd.size(), 1);
+    EXPECT_NE(dynamic_cast<const MoveNode*>(read->atEnd[0].get()), nullptr);
+    ASSERT_EQ(read->notAtEnd.size(), 2);
+    EXPECT_NE(dynamic_cast<const RayQueryConfirmNode*>(read->notAtEnd[0].get()), nullptr);
+    EXPECT_NE(dynamic_cast<const RayQueryTerminateNode*>(read->notAtEnd[1].get()), nullptr);
+
+    auto* inq = dynamic_cast<const InquireStatementNode*>(stmts[2].get());
+    ASSERT_NE(inq, nullptr);
+    EXPECT_EQ(inq->queryType, InquireQueryType::RAY_QUERY);
+    EXPECT_EQ(inq->intersection, RayQueryIntersection::COMMITTED);
+    EXPECT_EQ(inq->rayProperty, RayQueryProperty::DISTANCE);
+}

@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 #include <memory>
+#include <cstdint>
 #include "lexer.hpp"
 
 namespace cobolv {
@@ -183,12 +184,31 @@ public:
     SyncStatementNode(Scope s) : scope(s) {}
 };
 
-enum class InquireQueryType { SIZE, LEVELS };
+enum class InquireQueryType { SIZE, LEVELS, RAY_QUERY };
+
+// Which intersection a ray query INQUIRE refers to.
+enum class RayQueryIntersection { NONE, CANDIDATE, COMMITTED };
+
+// Properties readable from a ray query via INQUIRE.
+enum class RayQueryProperty {
+    NONE,
+    // Per-intersection (require CANDIDATE or COMMITTED)
+    TYPE, DISTANCE, INSTANCE_CUSTOM_INDEX, INSTANCE_ID, INSTANCE_SBT_OFFSET,
+    GEOMETRY_INDEX, PRIMITIVE_INDEX, BARYCENTRICS, FRONT_FACE,
+    OBJECT_RAY_DIRECTION, OBJECT_RAY_ORIGIN, OBJECT_TO_WORLD, WORLD_TO_OBJECT,
+    // Candidate only
+    AABB_OPAQUE,
+    // Per-ray (no intersection qualifier)
+    RAY_TMIN, RAY_FLAGS, WORLD_RAY_DIRECTION, WORLD_RAY_ORIGIN
+};
 
 class InquireStatementNode : public StatementNode {
 public:
     std::string resourceName;
-    InquireQueryType queryType;
+    InquireQueryType queryType = InquireQueryType::SIZE;
+    RayQueryIntersection intersection = RayQueryIntersection::NONE; // For RAY_QUERY
+    RayQueryProperty rayProperty = RayQueryProperty::NONE;           // For RAY_QUERY
+    std::string rayPropertyName;                                     // Source spelling, for diagnostics
     std::unique_ptr<ExpressionNode> lod; // Optional
     std::unique_ptr<ExpressionNode> destination;
 };
@@ -204,6 +224,61 @@ public:
     std::unique_ptr<ExpressionNode> sampleIndex; // For AT SAMPLE
     std::unique_ptr<ExpressionNode> offset;      // For AT OFFSET
     std::unique_ptr<ExpressionNode> destination;
+};
+
+// Ray flag bits, matching SPIR-V RayFlagsMask.
+namespace RayFlags {
+    constexpr uint32_t OPAQUE                 = 0x001;
+    constexpr uint32_t NO_OPAQUE              = 0x002;
+    constexpr uint32_t TERMINATE_ON_FIRST_HIT = 0x004;
+    constexpr uint32_t CULL_BACK_FACING       = 0x010;
+    constexpr uint32_t CULL_FRONT_FACING      = 0x020;
+    constexpr uint32_t CULL_OPAQUE            = 0x040;
+    constexpr uint32_t CULL_NO_OPAQUE         = 0x080;
+    constexpr uint32_t SKIP_TRIANGLES         = 0x100;
+    constexpr uint32_t SKIP_AABBS             = 0x200;
+}
+
+// START query ON scene FROM origin TOWARDS direction RANGE tmin THRU tmax
+//     [WITH FLAGS flag...] [CULL-MASK mask]
+class RayQueryStartNode : public StatementNode {
+public:
+    std::string queryName;
+    std::string sceneName;
+    std::unique_ptr<ExpressionNode> origin;
+    std::unique_ptr<ExpressionNode> direction;
+    std::unique_ptr<ExpressionNode> tMin;
+    std::unique_ptr<ExpressionNode> tMax;
+    uint32_t rayFlags = 0;
+    std::vector<std::string> flagNames;
+    std::unique_ptr<ExpressionNode> cullMask; // Optional, defaults to 0xFF
+};
+
+// READ query NEXT [CANDIDATE] [AT END ...] [NOT AT END ...] END-READ
+class RayQueryReadNode : public StatementNode {
+public:
+    std::string queryName;
+    std::vector<std::unique_ptr<StatementNode>> atEnd;
+    std::vector<std::unique_ptr<StatementNode>> notAtEnd;
+};
+
+// CONFIRM query
+class RayQueryConfirmNode : public StatementNode {
+public:
+    std::string queryName;
+};
+
+// GENERATE query AT DISTANCE t
+class RayQueryGenerateNode : public StatementNode {
+public:
+    std::string queryName;
+    std::unique_ptr<ExpressionNode> hitT;
+};
+
+// TERMINATE query
+class RayQueryTerminateNode : public StatementNode {
+public:
+    std::string queryName;
 };
 
 class IfStatementNode : public StatementNode {
@@ -228,7 +303,8 @@ public:
 };
 
 enum class BaseType {
-    FLOAT, INT, UINT, BOOL, UNKNOWN
+    FLOAT, INT, UINT, BOOL, UNKNOWN,
+    RAY_QUERY // Opaque ray query object (USAGE IS RAY-QUERY)
 };
 
 enum class InterpolationMode {
@@ -315,7 +391,7 @@ enum class OrganizationType {
     IMAGE_1D, IMAGE_2D, IMAGE_3D, IMAGE_1D_ARRAY, IMAGE_2D_ARRAY, IMAGE_CUBE, IMAGE_CUBE_ARRAY,
     TEXTURE_1D, TEXTURE_2D, TEXTURE_3D, TEXTURE_1D_ARRAY, TEXTURE_2D_ARRAY, TEXTURE_CUBE, TEXTURE_CUBE_ARRAY,
     STORAGE_1D, STORAGE_2D, STORAGE_3D, STORAGE_1D_ARRAY, STORAGE_2D_ARRAY, STORAGE_CUBE, STORAGE_CUBE_ARRAY,
-    SAMPLER, ACCESS_PUSH, ACCESS_UNIFORM, ACCESS_STORAGE, UNKNOWN
+    SAMPLER, ACCESS_PUSH, ACCESS_UNIFORM, ACCESS_STORAGE, ACCELERATION_STRUCTURE, UNKNOWN
 };
 
 enum class LayoutType {
