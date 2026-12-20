@@ -88,6 +88,20 @@ private:
     std::map<uint32_t, uint32_t> debugTypeCache;
     std::string sourceText;
     bool inFunctionBody = false;
+    // True once the current block has its terminator (return, kill, branch); statements
+    // after that point are unreachable and are not emitted.
+    bool blockTerminated = false;
+    // Paragraphs that are the target of an out-of-line PERFORM become functions.
+    struct ParagraphFunction {
+        const SectionNode* section;
+        uint32_t functionId;
+        uint32_t debugFunctionId;
+    };
+    std::vector<ParagraphFunction> paragraphFunctions;
+    const ParagraphFunction* findParagraphFunction(const std::string& name) const;
+    void collectPerformTargets(const std::vector<std::unique_ptr<StatementNode>>& statements, std::set<std::string>& targets);
+    void emitStatements(const std::vector<std::unique_ptr<StatementNode>>& statements);
+    void emitSectionStatements(const SectionNode& section);
 
     Int3 localSize = {1, 1, 1};
     ShaderStage shaderStage = ShaderStage::COMPUTE;

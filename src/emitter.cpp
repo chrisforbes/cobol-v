@@ -226,6 +226,30 @@ std::vector<uint32_t> Emitter::emit(const ProgramNode& program, const std::set<s
 
     // Phase 1: Emit Sections
     mainFuncId = allocateId();
+
+    paragraphFunctions.clear();
+    for (const auto& div : program.divisions) {
+        if (div->divisionType != TokenType::PROCEDURE) continue;
+        std::set<std::string> targets;
+        for (const auto& section : div->sections) {
+            for (const auto& child : section->children) {
+                if (auto stmt = dynamic_cast<const StatementNode*>(child.get())) {
+                    if (auto call = dynamic_cast<const PerformParagraphNode*>(stmt)) targets.insert(call->paragraphName);
+                    else if (auto perf = dynamic_cast<const PerformStatementNode*>(stmt)) collectPerformTargets(perf->body, targets);
+                    else if (auto ifStmt = dynamic_cast<const IfStatementNode*>(stmt)) {
+                        collectPerformTargets(ifStmt->thenBranch, targets);
+                        collectPerformTargets(ifStmt->elseBranch, targets);
+                    } else if (auto rqRead = dynamic_cast<const RayQueryReadNode*>(stmt)) {
+                        collectPerformTargets(rqRead->atEnd, targets);
+                        collectPerformTargets(rqRead->notAtEnd, targets);
+                    }
+                }
+            }
+        }
+        for (const auto& section : div->sections) {
+            if (targets.count(section->name)) paragraphFunctions.push_back({section.get(), allocateId(), 0});
+        }
+    }
     if (debugInfo && !sourceFilename.empty()) {
         std::ifstream f(sourceFilename);
         if (f.is_open()) {
@@ -258,6 +282,7 @@ std::vector<uint32_t> Emitter::emit(const ProgramNode& program, const std::set<s
         emitOpString(spirv::OpExtInstImport, debugSetId, "NonSemantic.Shader.DebugInfo.100");
     }
     emitOpName(mainFuncId, "MAIN");
+    for (const auto& para : paragraphFunctions) emitOpName(para.functionId, para.section->name);
 
     extInstSetId = allocateId();
     emitOpString(spirv::OpExtInstImport, extInstSetId, "GLSL.std.450");
@@ -316,6 +341,24 @@ std::vector<uint32_t> Emitter::emit(const ProgramNode& program, const std::set<s
 void Emitter::emitOp(spirv::Op op, const std::vector<uint32_t>& operands) {
     std::vector<uint32_t>* target = currentStream ? currentStream : &capabilityStream;
     uint32_t opInt = (uint32_t)op;
+
+    switch (op) {
+        case spirv::OpLabel:
+            blockTerminated = false;
+            break;
+        case spirv::OpReturn:
+        case spirv::OpReturnValue:
+        case spirv::OpKill:
+        case spirv::OpTerminateInvocation:
+        case spirv::OpUnreachable:
+        case spirv::OpBranch:
+        case spirv::OpBranchConditional:
+        case spirv::OpSwitch:
+            blockTerminated = true;
+            break;
+        default:
+            break;
+    }
 
     switch (op) {
         case spirv::OpCapability:
@@ -1053,6 +1096,20 @@ void Emitter::emitTypesAndConstants(const ProgramNode& program) {
             flagsPublicId, mainFuncLineId
         });
 
+        // One DebugFunction per PERFORMed paragraph.
+        for (auto& para : paragraphFunctions) {
+            uint32_t nameId = allocateId();
+            emitOpString(spirv::OpString, nameId, para.section->name);
+            uint32_t lineId = getOrCreateConstant(para.section->line > 0 ? para.section->line : mainFuncLine, uintTypeId);
+            para.debugFunctionId = allocateId();
+            emitOp(spirv::OpExtInst, {
+                voidTypeId, para.debugFunctionId, debugSetId, 20, // 20 = DebugFunction
+                nameId, mainFuncTypeDebugId, debugSourceId,
+                lineId, mainFuncColId, compUnitId, nameId,
+                flagsPublicId, lineId
+            });
+        }
+
 
 
         uint32_t compilerSigId = allocateId();
@@ -1406,17 +1463,71 @@ void Emitter::emitFunctions(const ProgramNode& program) {
         emitOp(spirv::OpExtInst, { voidTypeId, allocateId(), debugSetId, 101, debugMainFuncId, mainFuncId }); // 101 = DebugFunctionDefinition
     }
     
+    // MAIN runs the paragraphs in order, as COBOL falls through from one paragraph to
+    // the next; a PERFORMed paragraph is reached by calling its function.
     for (const auto& div : program.divisions) {
         if (div->divisionType == TokenType::PROCEDURE) {
             for (const auto& section : div->sections) {
-                for (const auto& node : section->children) {
-                    if (auto stmt = dynamic_cast<const StatementNode*>(node.get())) emitStatement(*stmt);
+                if (blockTerminated) break;
+                if (auto para = findParagraphFunction(section->name)) {
+                    emitLine(section->line, section->column);
+                    emitOp(spirv::OpFunctionCall, {voidTypeId, allocateId(), para->functionId});
+                } else {
+                    emitSectionStatements(*section);
                 }
             }
         }
     }
+    if (!blockTerminated) emitOp(spirv::OpReturn, {});
     emitOp(spirv::OpFunctionEnd, {});
+
+    for (const auto& para : paragraphFunctions) {
+        emitOp(spirv::OpFunction, {voidTypeId, para.functionId, 0, voidFuncTypeId});
+        emitOp(spirv::OpLabel, {allocateId()});
+        if (debugInfo && debugSetId != 0 && para.debugFunctionId != 0) {
+            emitOp(spirv::OpExtInst, { voidTypeId, allocateId(), debugSetId, 23, para.debugFunctionId }); // 23 = DebugScope
+            emitOp(spirv::OpExtInst, { voidTypeId, allocateId(), debugSetId, 101, para.debugFunctionId, para.functionId }); // 101 = DebugFunctionDefinition
+        }
+        emitSectionStatements(*para.section);
+        if (!blockTerminated) emitOp(spirv::OpReturn, {});
+        emitOp(spirv::OpFunctionEnd, {});
+    }
     inFunctionBody = false;
+}
+
+const Emitter::ParagraphFunction* Emitter::findParagraphFunction(const std::string& name) const {
+    for (const auto& para : paragraphFunctions) {
+        if (para.section->name == name) return &para;
+    }
+    return nullptr;
+}
+
+void Emitter::collectPerformTargets(const std::vector<std::unique_ptr<StatementNode>>& statements, std::set<std::string>& targets) {
+    for (const auto& stmt : statements) {
+        if (auto call = dynamic_cast<const PerformParagraphNode*>(stmt.get())) targets.insert(call->paragraphName);
+        else if (auto perf = dynamic_cast<const PerformStatementNode*>(stmt.get())) collectPerformTargets(perf->body, targets);
+        else if (auto ifStmt = dynamic_cast<const IfStatementNode*>(stmt.get())) {
+            collectPerformTargets(ifStmt->thenBranch, targets);
+            collectPerformTargets(ifStmt->elseBranch, targets);
+        } else if (auto rqRead = dynamic_cast<const RayQueryReadNode*>(stmt.get())) {
+            collectPerformTargets(rqRead->atEnd, targets);
+            collectPerformTargets(rqRead->notAtEnd, targets);
+        }
+    }
+}
+
+void Emitter::emitStatements(const std::vector<std::unique_ptr<StatementNode>>& statements) {
+    for (const auto& stmt : statements) {
+        if (blockTerminated) break; // unreachable after GOBACK or DISCARD
+        emitStatement(*stmt);
+    }
+}
+
+void Emitter::emitSectionStatements(const SectionNode& section) {
+    for (const auto& node : section.children) {
+        if (blockTerminated) break;
+        if (auto stmt = dynamic_cast<const StatementNode*>(node.get())) emitStatement(*stmt);
+    }
 }
 
 void Emitter::emitStatement(const StatementNode& stmt) {
@@ -1429,6 +1540,9 @@ void Emitter::emitStatement(const StatementNode& stmt) {
     }
     else if (auto ifStmt = dynamic_cast<const IfStatementNode*>(&stmt)) emitIfStatement(*ifStmt);
     else if (auto perf = dynamic_cast<const PerformStatementNode*>(&stmt)) emitPerformStatement(*perf);
+    else if (auto call = dynamic_cast<const PerformParagraphNode*>(&stmt)) {
+        emitOp(spirv::OpFunctionCall, {voidTypeId, allocateId(), findParagraphFunction(call->paragraphName)->functionId});
+    }
     else if (auto move = dynamic_cast<const MoveNode*>(&stmt)) emitMove(move->source.get(), move->destination.get());
     else if (auto compute = dynamic_cast<const ComputeNode*>(&stmt)) emitMove(compute->expression.get(), compute->destination.get());
     else if (auto read = dynamic_cast<const ReadNode*>(&stmt)) emitRead(read);
@@ -1480,14 +1594,8 @@ void Emitter::emitIfStatement(const IfStatementNode& node) {
 }
 
 void Emitter::emitBranchBody(const std::vector<std::unique_ptr<StatementNode>>& body, uint32_t mergeLabel) {
-    for (const auto& stmt : body) {
-        emitStatement(*stmt);
-    }
-    if (body.empty() ||
-        (!dynamic_cast<const GoBackNode*>(body.back().get()) &&
-         !dynamic_cast<const DiscardNode*>(body.back().get()))) {
-        emitOp(spirv::OpBranch, {mergeLabel});
-    }
+    emitStatements(body);
+    if (!blockTerminated) emitOp(spirv::OpBranch, {mergeLabel});
 }
 
 void Emitter::emitRayQueryStart(const RayQueryStartNode* start) {
@@ -1617,8 +1725,8 @@ void Emitter::emitPerformStatement(const PerformStatementNode& node) {
         emitOp(spirv::OpBranchConditional, {condId, bodyLabel, mergeLabel});
 
         emitOp(spirv::OpLabel, {bodyLabel});
-        for (const auto& stmt : node.body) emitStatement(*stmt);
-        emitOp(spirv::OpBranch, {continueLabel});
+        emitStatements(node.body);
+        if (!blockTerminated) emitOp(spirv::OpBranch, {continueLabel});
 
         emitOp(spirv::OpLabel, {continueLabel});
         uint32_t nextCounterValId = allocateId();
@@ -1655,14 +1763,8 @@ void Emitter::emitPerformStatement(const PerformStatementNode& node) {
     }
 
     emitOp(spirv::OpLabel, {bodyLabel});
-    for (const auto& stmt : node.body) {
-        emitStatement(*stmt);
-    }
-    if (node.body.empty() || 
-        (!dynamic_cast<const GoBackNode*>(node.body.back().get()) && 
-         !dynamic_cast<const DiscardNode*>(node.body.back().get()))) {
-        emitOp(spirv::OpBranch, {continueLabel});
-    }
+    emitStatements(node.body);
+    if (!blockTerminated) emitOp(spirv::OpBranch, {continueLabel});
 
     emitOp(spirv::OpLabel, {continueLabel});
     if (node.varyingVar) {

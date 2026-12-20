@@ -1,6 +1,7 @@
 #include "parser.hpp"
 #include <stdexcept>
 #include <map>
+#include <set>
 
 namespace cobolv {
 
@@ -500,6 +501,8 @@ std::unique_ptr<DivisionNode> Parser::parseProcedureDivision() {
 
 std::unique_ptr<SectionNode> Parser::parseSection() {
     auto section = std::make_unique<GenericSectionNode>(SectionType::PROCEDURE); 
+    section->line = peek().line;
+    section->column = peek().column;
     
     if (checkIdentifier() && (peek().lexeme.back() == '.' || (current + 1 < tokens.size() && tokens[current+1].type == TokenType::PERIOD))) {
         section->name = advance().lexeme;
@@ -680,8 +683,22 @@ std::unique_ptr<StatementNode> Parser::parseIfStatement() {
 }
 
 std::unique_ptr<StatementNode> Parser::parsePerformStatement() {
-    consume(TokenType::PERFORM, "Expected PERFORM");
+    Token performToken = consume(TokenType::PERFORM, "Expected PERFORM");
     auto node = std::make_unique<PerformStatementNode>();
+
+    // PERFORM name ... is out-of-line unless the name starts the expression of an
+    // inline PERFORM expr TIMES, i.e. is followed by TIMES or an operator.
+    if (checkIdentifier() && current + 1 < tokens.size()) {
+        TokenType after = tokens[current + 1].type;
+        static const std::set<TokenType> expressionContinuations = {
+            TokenType::TIMES, TokenType::PLUS, TokenType::MINUS, TokenType::STAR, TokenType::SLASH,
+            TokenType::LPAREN, TokenType::OF, TokenType::BIT_AND, TokenType::BIT_OR, TokenType::BIT_XOR,
+            TokenType::BIT_LSHIFT, TokenType::BIT_RSHIFT,
+        };
+        if (!expressionContinuations.count(after)) {
+            return parseOutOfLinePerform(performToken);
+        }
+    }
 
     if (match(TokenType::VARYING)) {
         node->varyingVar = parsePrimary();
@@ -709,6 +726,38 @@ std::unique_ptr<StatementNode> Parser::parsePerformStatement() {
     }
 
     return node;
+}
+
+std::unique_ptr<StatementNode> Parser::parseOutOfLinePerform(const Token& performToken) {
+    Token nameToken = consumeIdentifier("Expected paragraph name after PERFORM");
+    auto call = std::make_unique<PerformParagraphNode>();
+    call->paragraphName = nameToken.lexeme;
+    call->line = nameToken.line;
+    call->column = nameToken.column;
+
+    auto loop = std::make_unique<PerformStatementNode>();
+    loop->line = performToken.line;
+    loop->column = performToken.column;
+    if (match(TokenType::VARYING)) {
+        loop->varyingVar = parsePrimary();
+        consume(TokenType::FROM, "Expected FROM");
+        loop->fromExpr = parseExpression();
+        consume(TokenType::BY, "Expected BY");
+        loop->byExpr = parseExpression();
+        consume(TokenType::UNTIL, "Expected UNTIL");
+        loop->untilExpr = parseExpression();
+    } else if (match(TokenType::UNTIL)) {
+        loop->untilExpr = parseExpression();
+    } else if (check(TokenType::NUMBER) || check(TokenType::LPAREN) ||
+               (checkIdentifier() && !(current + 1 < tokens.size() && tokens[current + 1].type == TokenType::PERIOD))) {
+        // PERFORM para n TIMES. An identifier followed by '.' is the next paragraph's header.
+        loop->timesExpr = parseExpression();
+        consume(TokenType::TIMES, "Expected TIMES after PERFORM paragraph count");
+    } else {
+        return call;
+    }
+    loop->body.push_back(std::move(call));
+    return loop;
 }
 
 std::unique_ptr<StatementNode> Parser::parseReadStatement() {

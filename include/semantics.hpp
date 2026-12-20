@@ -49,6 +49,13 @@ private:
     std::set<spirv::Capability> requiredCapabilities;
     Int3 localSize = {1, 1, 1};
     SectionType currentSection = SectionType::PROCEDURE;
+    // Out-of-line PERFORM: paragraphs of the PROCEDURE DIVISION, and which paragraphs
+    // each one PERFORMs (for recursion detection).
+    std::map<std::string, const SectionNode*> paragraphs;
+    std::map<std::string, std::set<std::string>> performEdges;
+    std::string currentParagraph;
+    void collectParagraphs(const DivisionNode& procedure);
+    void validatePerformGraph();
     ShaderStage shaderStage = ShaderStage::COMPUTE;
 
     void visitDivision(const DivisionNode& division);
@@ -83,6 +90,7 @@ private:
     int getExpectedGradientSize(OrganizationType org);
     
     void error(const std::string& message, int line, int column);
+    static bool containsGoBack(const std::vector<std::unique_ptr<StatementNode>>& statements);
     const Symbol& getSymbol(const std::string& name);
 };
 

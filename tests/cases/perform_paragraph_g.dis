@@ -1,0 +1,294 @@
+; SPIR-V
+; Version: 1.0
+; Generator: Khronos; 0
+; Bound: 189
+; Schema: 0
+               OpCapability Shader
+               OpExtension "SPV_KHR_non_semantic_info"
+          %9 = OpExtInstImport "NonSemantic.Shader.DebugInfo.100"
+         %10 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %MAIN "MAIN"
+               OpExecutionMode %MAIN LocalSize 1 1 1
+          %7 = OpString "tests/cases/perform_paragraph_g.cob"
+          %8 = OpString "*> Out-of-line PERFORM: each PERFORMed paragraph becomes a SPIR-V function.
+IDENTIFICATION DIVISION.
+PROGRAM-ID. PERFORM-PARAGRAPH-G.
+DATA DIVISION.
+WORKING-STORAGE SECTION.
+    01 SEED PIC U VALUE 1.
+    01 TOTAL PIC FLOAT VALUE 0.0.
+    01 DRAW PIC FLOAT.
+    01 ROUNDS PIC I VALUE 4.
+    01 I PIC I.
+PROCEDURE DIVISION.
+    MAIN-LOGIC.
+        PERFORM NEXT-RANDOM.
+        PERFORM ACCUMULATE 3 TIMES.
+        PERFORM ACCUMULATE ROUNDS TIMES.
+        PERFORM ROUNDS TIMES
+            PERFORM ACCUMULATE
+        END-PERFORM.
+        PERFORM ACCUMULATE UNTIL TOTAL > 10.0.
+        PERFORM ACCUMULATE VARYING I FROM 0 BY 1 UNTIL I >= ROUNDS.
+        IF TOTAL > 100.0
+            PERFORM NEXT-RANDOM
+        END-IF.
+    *> No GOBACK: MAIN-LOGIC falls through into FINISH, as COBOL does.
+    FINISH.
+        COMPUTE TOTAL = TOTAL / 2.0.
+        GOBACK.
+    *> Only reachable through PERFORM.
+    ACCUMULATE.
+        PERFORM NEXT-RANDOM.
+        COMPUTE TOTAL = TOTAL + DRAW.
+    NEXT-RANDOM.
+        COMPUTE SEED = SEED * 747796405 + 2891336453.
+        COMPUTE DRAW = UINT-TO-FLOAT(SEED BIT-RSHIFT 8) / 16777216.0.
+"
+         %33 = OpString "MAIN"
+         %37 = OpString "ACCUMULATE"
+         %40 = OpString "NEXT-RANDOM"
+         %43 = OpString "cobolv"
+         %44 = OpString "-g"
+         %45 = OpString "float"
+         %47 = OpString "DRAW"
+         %51 = OpString "int"
+         %53 = OpString "I"
+         %56 = OpString "ROUNDS"
+         %59 = OpString "uint"
+         %62 = OpString "SEED"
+         %64 = OpString "TOTAL"
+               OpName %MAIN "MAIN"
+               OpName %ACCUMULATE "ACCUMULATE"
+               OpName %NEXT_RANDOM "NEXT-RANDOM"
+               OpName %SEED "SEED"
+               OpName %TOTAL "TOTAL"
+               OpName %DRAW "DRAW"
+               OpName %ROUNDS "ROUNDS"
+               OpName %I "I"
+               OpName %_loop_counter_0 "_loop_counter_0"
+               OpName %_loop_counter_1 "_loop_counter_1"
+               OpName %_loop_counter_2 "_loop_counter_2"
+       %void = OpTypeVoid
+         %12 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+%_ptr_Private_uint = OpTypePointer Private %uint
+     %uint_1 = OpConstant %uint 1
+       %SEED = OpVariable %_ptr_Private_uint Private %uint_1
+      %float = OpTypeFloat 32
+%_ptr_Private_float = OpTypePointer Private %float
+    %float_0 = OpConstant %float 0
+      %TOTAL = OpVariable %_ptr_Private_float Private %float_0
+       %DRAW = OpVariable %_ptr_Private_float Private
+        %int = OpTypeInt 32 1
+%_ptr_Private_int = OpTypePointer Private %int
+      %int_4 = OpConstant %int 4
+     %ROUNDS = OpVariable %_ptr_Private_int Private %int_4
+          %I = OpVariable %_ptr_Private_int Private
+%_loop_counter_0 = OpVariable %_ptr_Private_int Private
+%_loop_counter_1 = OpVariable %_ptr_Private_int Private
+%_loop_counter_2 = OpVariable %_ptr_Private_int Private
+         %27 = OpExtInst %void %9 DebugInfoNone
+         %28 = OpExtInst %void %9 DebugSource %7 %8
+     %uint_4 = OpConstant %uint 4
+     %uint_0 = OpConstant %uint 0
+         %31 = OpExtInst %void %9 DebugCompilationUnit %uint_1 %uint_4 %28 %uint_0
+         %32 = OpExtInst %void %9 DebugTypeFunction %uint_0 %void
+    %uint_11 = OpConstant %uint 11
+     %uint_3 = OpConstant %uint 3
+         %36 = OpExtInst %void %9 DebugFunction %33 %32 %28 %uint_11 %uint_1 %31 %33 %uint_3 %uint_11
+    %uint_29 = OpConstant %uint 29
+         %39 = OpExtInst %void %9 DebugFunction %37 %32 %28 %uint_29 %uint_1 %31 %37 %uint_3 %uint_29
+    %uint_32 = OpConstant %uint 32
+         %42 = OpExtInst %void %9 DebugFunction %40 %32 %28 %uint_32 %uint_1 %31 %40 %uint_3 %uint_32
+         %46 = OpExtInst %void %9 DebugTypeBasic %45 %uint_32 %uint_3 %uint_0
+     %uint_8 = OpConstant %uint 8
+     %uint_5 = OpConstant %uint 5
+         %50 = OpExtInst %void %9 DebugGlobalVariable %47 %46 %28 %uint_8 %uint_5 %31 %47 %DRAW %uint_8
+         %52 = OpExtInst %void %9 DebugTypeBasic %51 %uint_32 %uint_4 %uint_0
+    %uint_10 = OpConstant %uint 10
+         %55 = OpExtInst %void %9 DebugGlobalVariable %53 %52 %28 %uint_10 %uint_5 %31 %53 %I %uint_8
+     %uint_9 = OpConstant %uint 9
+         %58 = OpExtInst %void %9 DebugGlobalVariable %56 %52 %28 %uint_9 %uint_5 %31 %56 %ROUNDS %uint_8
+     %uint_6 = OpConstant %uint 6
+         %61 = OpExtInst %void %9 DebugTypeBasic %59 %uint_32 %uint_6 %uint_0
+         %63 = OpExtInst %void %9 DebugGlobalVariable %62 %61 %28 %uint_6 %uint_5 %31 %62 %SEED %uint_8
+     %uint_7 = OpConstant %uint 7
+         %66 = OpExtInst %void %9 DebugGlobalVariable %64 %46 %28 %uint_7 %uint_5 %31 %64 %TOTAL %uint_8
+    %uint_13 = OpConstant %uint 13
+    %uint_14 = OpConstant %uint 14
+      %int_3 = OpConstant %int 3
+      %int_0 = OpConstant %int 0
+       %bool = OpTypeBool
+      %int_1 = OpConstant %int 1
+    %uint_15 = OpConstant %uint 15
+    %uint_16 = OpConstant %uint 16
+    %uint_17 = OpConstant %uint 17
+    %uint_19 = OpConstant %uint 19
+   %float_10 = OpConstant %float 10
+    %uint_20 = OpConstant %uint 20
+    %uint_21 = OpConstant %uint 21
+  %float_100 = OpConstant %float 100
+    %uint_22 = OpConstant %uint 22
+    %uint_26 = OpConstant %uint 26
+    %float_2 = OpConstant %float 2
+    %uint_27 = OpConstant %uint 27
+    %uint_30 = OpConstant %uint 30
+    %uint_31 = OpConstant %uint 31
+    %uint_33 = OpConstant %uint 33
+%uint_747796405 = OpConstant %uint 747796405
+%uint_2891336453 = OpConstant %uint 2891336453
+    %uint_34 = OpConstant %uint 34
+%float_16777216 = OpConstant %float 16777216
+       %MAIN = OpFunction %void None %12
+         %67 = OpLabel
+         %68 = OpExtInst %void %9 DebugScope %36
+         %69 = OpExtInst %void %9 DebugLine %28 %uint_11 %uint_11 %uint_0 %uint_0
+         %70 = OpExtInst %void %9 DebugFunctionDefinition %36 %MAIN
+         %72 = OpExtInst %void %9 DebugLine %28 %uint_13 %uint_13 %uint_0 %uint_0
+         %73 = OpFunctionCall %void %NEXT_RANDOM
+         %75 = OpExtInst %void %9 DebugLine %28 %uint_14 %uint_14 %uint_0 %uint_0
+               OpStore %_loop_counter_0 %int_0
+               OpBranch %78
+         %78 = OpLabel
+               OpLoopMerge %82 %81 None
+               OpBranch %79
+         %79 = OpLabel
+         %83 = OpLoad %int %_loop_counter_0
+         %84 = OpSLessThan %bool %83 %int_3
+               OpBranchConditional %84 %80 %82
+         %80 = OpLabel
+         %86 = OpExtInst %void %9 DebugLine %28 %uint_14 %uint_14 %uint_0 %uint_0
+         %87 = OpFunctionCall %void %ACCUMULATE
+               OpBranch %81
+         %81 = OpLabel
+         %88 = OpIAdd %int %83 %int_1
+               OpStore %_loop_counter_0 %88
+               OpBranch %78
+         %82 = OpLabel
+         %91 = OpExtInst %void %9 DebugLine %28 %uint_15 %uint_15 %uint_0 %uint_0
+         %92 = OpLoad %int %ROUNDS
+               OpStore %_loop_counter_1 %int_0
+               OpBranch %93
+         %93 = OpLabel
+               OpLoopMerge %97 %96 None
+               OpBranch %94
+         %94 = OpLabel
+         %98 = OpLoad %int %_loop_counter_1
+         %99 = OpSLessThan %bool %98 %92
+               OpBranchConditional %99 %95 %97
+         %95 = OpLabel
+        %100 = OpExtInst %void %9 DebugLine %28 %uint_15 %uint_15 %uint_0 %uint_0
+        %101 = OpFunctionCall %void %ACCUMULATE
+               OpBranch %96
+         %96 = OpLabel
+        %102 = OpIAdd %int %98 %int_1
+               OpStore %_loop_counter_1 %102
+               OpBranch %93
+         %97 = OpLabel
+        %104 = OpExtInst %void %9 DebugLine %28 %uint_16 %uint_16 %uint_0 %uint_0
+        %105 = OpLoad %int %ROUNDS
+               OpStore %_loop_counter_2 %int_0
+               OpBranch %106
+        %106 = OpLabel
+               OpLoopMerge %110 %109 None
+               OpBranch %107
+        %107 = OpLabel
+        %111 = OpLoad %int %_loop_counter_2
+        %112 = OpSLessThan %bool %111 %105
+               OpBranchConditional %112 %108 %110
+        %108 = OpLabel
+        %114 = OpExtInst %void %9 DebugLine %28 %uint_17 %uint_17 %uint_0 %uint_0
+        %115 = OpFunctionCall %void %ACCUMULATE
+               OpBranch %109
+        %109 = OpLabel
+        %116 = OpIAdd %int %111 %int_1
+               OpStore %_loop_counter_2 %116
+               OpBranch %106
+        %110 = OpLabel
+        %118 = OpExtInst %void %9 DebugLine %28 %uint_19 %uint_19 %uint_0 %uint_0
+               OpBranch %119
+        %119 = OpLabel
+               OpLoopMerge %123 %122 None
+               OpBranch %120
+        %120 = OpLabel
+        %124 = OpLoad %float %TOTAL
+        %126 = OpFOrdGreaterThan %bool %124 %float_10
+               OpBranchConditional %126 %123 %121
+        %121 = OpLabel
+        %127 = OpExtInst %void %9 DebugLine %28 %uint_19 %uint_19 %uint_0 %uint_0
+        %128 = OpFunctionCall %void %ACCUMULATE
+               OpBranch %122
+        %122 = OpLabel
+               OpBranch %119
+        %123 = OpLabel
+        %130 = OpExtInst %void %9 DebugLine %28 %uint_20 %uint_20 %uint_0 %uint_0
+               OpStore %I %int_0
+               OpBranch %131
+        %131 = OpLabel
+               OpLoopMerge %135 %134 None
+               OpBranch %132
+        %132 = OpLabel
+        %136 = OpLoad %int %I
+        %137 = OpLoad %int %ROUNDS
+        %138 = OpSGreaterThanEqual %bool %136 %137
+               OpBranchConditional %138 %135 %133
+        %133 = OpLabel
+        %139 = OpExtInst %void %9 DebugLine %28 %uint_20 %uint_20 %uint_0 %uint_0
+        %140 = OpFunctionCall %void %ACCUMULATE
+               OpBranch %134
+        %134 = OpLabel
+        %141 = OpLoad %int %I
+        %142 = OpIAdd %int %141 %int_1
+               OpStore %I %142
+               OpBranch %131
+        %135 = OpLabel
+        %144 = OpExtInst %void %9 DebugLine %28 %uint_21 %uint_21 %uint_0 %uint_0
+        %145 = OpLoad %float %TOTAL
+        %147 = OpFOrdGreaterThan %bool %145 %float_100
+               OpSelectionMerge %149 None
+               OpBranchConditional %147 %148 %149
+        %148 = OpLabel
+        %151 = OpExtInst %void %9 DebugLine %28 %uint_22 %uint_22 %uint_0 %uint_0
+        %152 = OpFunctionCall %void %NEXT_RANDOM
+               OpBranch %149
+        %149 = OpLabel
+        %154 = OpExtInst %void %9 DebugLine %28 %uint_26 %uint_26 %uint_0 %uint_0
+        %155 = OpLoad %float %TOTAL
+        %157 = OpFDiv %float %155 %float_2
+               OpStore %TOTAL %157
+        %159 = OpExtInst %void %9 DebugLine %28 %uint_27 %uint_27 %uint_0 %uint_0
+        %160 = OpExtInst %void %9 DebugNoScope
+               OpReturn
+               OpFunctionEnd
+ %ACCUMULATE = OpFunction %void None %12
+        %161 = OpLabel
+        %162 = OpExtInst %void %9 DebugScope %39
+        %163 = OpExtInst %void %9 DebugFunctionDefinition %39 %ACCUMULATE
+        %165 = OpExtInst %void %9 DebugLine %28 %uint_30 %uint_30 %uint_0 %uint_0
+        %166 = OpFunctionCall %void %NEXT_RANDOM
+        %168 = OpExtInst %void %9 DebugLine %28 %uint_31 %uint_31 %uint_0 %uint_0
+        %169 = OpLoad %float %TOTAL
+        %170 = OpLoad %float %DRAW
+        %171 = OpFAdd %float %169 %170
+               OpStore %TOTAL %171
+               OpReturn
+               OpFunctionEnd
+%NEXT_RANDOM = OpFunction %void None %12
+        %172 = OpLabel
+        %173 = OpExtInst %void %9 DebugScope %42
+        %174 = OpExtInst %void %9 DebugFunctionDefinition %42 %NEXT_RANDOM
+        %176 = OpExtInst %void %9 DebugLine %28 %uint_33 %uint_33 %uint_0 %uint_0
+        %177 = OpLoad %uint %SEED
+        %179 = OpIMul %uint %177 %uint_747796405
+        %181 = OpIAdd %uint %179 %uint_2891336453
+               OpStore %SEED %181
+        %183 = OpExtInst %void %9 DebugLine %28 %uint_34 %uint_34 %uint_0 %uint_0
+        %184 = OpLoad %uint %SEED
+        %185 = OpShiftRightLogical %uint %184 %uint_8
+        %186 = OpConvertUToF %float %185
+        %188 = OpFDiv %float %186 %float_16777216
+               OpStore %DRAW %188
+               OpReturn
+               OpFunctionEnd

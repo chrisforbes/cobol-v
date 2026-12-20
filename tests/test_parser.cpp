@@ -172,3 +172,75 @@ PROCEDURE DIVISION.
     EXPECT_EQ(inq->intersection, RayQueryIntersection::COMMITTED);
     EXPECT_EQ(inq->rayProperty, RayQueryProperty::DISTANCE);
 }
+
+TEST(ParserTest, ParsePerformParagraphForms) {
+    const std::string source = R"(
+IDENTIFICATION DIVISION.
+PROGRAM-ID. PERFORM-FORMS.
+DATA DIVISION.
+WORKING-STORAGE SECTION.
+01 N PIC I VALUE 3.
+01 I PIC I.
+PROCEDURE DIVISION.
+    MAIN-LOGIC.
+        PERFORM STEP
+        PERFORM STEP N TIMES
+        PERFORM STEP UNTIL N > 0
+        PERFORM STEP VARYING I FROM 0 BY 1 UNTIL I >= N
+        PERFORM N TIMES
+            MOVE 1 TO I
+        END-PERFORM
+        PERFORM N + 1 TIMES
+            MOVE 2 TO I
+        END-PERFORM
+        PERFORM STEP.
+    STEP.
+        MOVE 0 TO I.
+)";
+    Lexer lexer(source);
+    Parser parser(lexer.tokenize());
+    auto program = parser.parse();
+
+    const auto& procedure = *program->divisions.back();
+    ASSERT_EQ(procedure.sections.size(), 2u);
+    EXPECT_EQ(procedure.sections[1]->name, "STEP");
+    const auto& stmts = procedure.sections[0]->children;
+    ASSERT_EQ(stmts.size(), 7u);
+
+    auto calledParagraph = [](const AstNode* node) -> std::string {
+        auto call = dynamic_cast<const PerformParagraphNode*>(node);
+        return call ? call->paragraphName : "";
+    };
+    auto loopCalling = [&](const AstNode* node) -> const PerformStatementNode* {
+        auto loop = dynamic_cast<const PerformStatementNode*>(node);
+        if (!loop || loop->body.size() != 1 || calledParagraph(loop->body[0].get()) != "STEP") return nullptr;
+        return loop;
+    };
+
+    EXPECT_EQ(calledParagraph(stmts[0].get()), "STEP");
+
+    auto times = loopCalling(stmts[1].get());
+    ASSERT_NE(times, nullptr);
+    EXPECT_NE(times->timesExpr, nullptr);
+
+    auto until = loopCalling(stmts[2].get());
+    ASSERT_NE(until, nullptr);
+    EXPECT_NE(until->untilExpr, nullptr);
+    EXPECT_EQ(until->varyingVar, nullptr);
+
+    auto varying = loopCalling(stmts[3].get());
+    ASSERT_NE(varying, nullptr);
+    EXPECT_NE(varying->varyingVar, nullptr);
+
+    // An identifier followed by TIMES or an operator is an inline loop's count.
+    for (size_t i : {4u, 5u}) {
+        auto inlineLoop = dynamic_cast<const PerformStatementNode*>(stmts[i].get());
+        ASSERT_NE(inlineLoop, nullptr) << i;
+        EXPECT_NE(inlineLoop->timesExpr, nullptr) << i;
+        ASSERT_EQ(inlineLoop->body.size(), 1u) << i;
+        EXPECT_NE(dynamic_cast<const MoveNode*>(inlineLoop->body[0].get()), nullptr) << i;
+    }
+
+    // A call ending the paragraph does not swallow the next paragraph's name.
+    EXPECT_EQ(calledParagraph(stmts[6].get()), "STEP");
+}

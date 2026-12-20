@@ -466,7 +466,7 @@ Conditional branching based on boolean expressions. Supports optional `ELSE` and
   ```
 
 ### 3.8 PERFORM Statement
-Structured loop construct for repetitive execution. Supports count-based, condition-based, and iterator-based loops.
+Structured loop construct for repetitive execution. Supports count-based, condition-based, and iterator-based loops, and out-of-line execution of paragraphs.
 
 #### 3.8.1 TIMES Variant
 Executes a block of statements a fixed number of times.
@@ -506,6 +506,38 @@ Executes a block of statements while incrementing an iterator variable.
       MOVE 0.0 TO DATA(I)
   END-PERFORM.
   ```
+
+#### 3.8.4 Out-of-Line PERFORM (Paragraphs)
+`PERFORM` followed by a paragraph name runs that paragraph and returns, like a subroutine call. Each of the loop variants can repeat a paragraph instead of an inline block, in which case there is no `END-PERFORM`.
+- **Syntax**:
+  ```cobol
+  PERFORM [paragraph]
+  PERFORM [paragraph] [expression] TIMES
+  PERFORM [paragraph] UNTIL [condition]
+  PERFORM [paragraph] VARYING [var] FROM [start] BY [step] UNTIL [condition]
+  ```
+- **Example**:
+  ```cobol
+  PROCEDURE DIVISION.
+      MAIN-LOGIC.
+          PERFORM TRACE-SAMPLE SAMPLES-PER-PIXEL TIMES.
+          GOBACK.
+      TRACE-SAMPLE.
+          PERFORM RANDOM-FLOAT.
+          ...
+      RANDOM-FLOAT.
+          COMPUTE RNG-STATE = RNG-STATE * 747796405 + 2891336453.
+          ...
+  ```
+- **Semantics**:
+  - Paragraphs share all data, so a performed paragraph takes no arguments: it reads and writes the program's data items directly.
+  - Execution still falls through from one paragraph to the next, as in COBOL. Paragraphs after a `GOBACK` are reached only through `PERFORM`.
+  - Each performed paragraph is compiled to its own SPIR-V function, and falling into it from the previous paragraph calls that function.
+  - A name followed by `TIMES` or by an operator (as in `PERFORM N + 1 TIMES`) is the count of an inline loop rather than a paragraph.
+- **Restrictions**:
+  - Paragraph names must be unique, and `PERFORM` must name a paragraph that exists.
+  - A paragraph may not `PERFORM` itself, directly or through other paragraphs: SPIR-V does not allow recursion.
+  - A performed paragraph may not contain `GOBACK`, since a function cannot end the invocation. `DISCARD` is allowed.
 
 ---
 
@@ -720,7 +752,7 @@ The COBOL-V compiler currently supports:
 - **Inquiry**: `INQUIRE ... FOR SIZE` and `INQUIRE ... FOR LEVELS` for resource metadata.
 - **Ray Queries**: `ACCELERATION-STRUCTURE` resources, `USAGE IS RAY-QUERY` items, `START`, `READ ... NEXT`, `CONFIRM`, `GENERATE`, `TERMINATE`, and ray query `INQUIRE`, in compute, vertex and fragment shaders (SPIR-V 1.4). Ray tracing pipelines are not planned.
 - **Types**: Scalars, Vectors (V, IV, UV, BV), and Matrices (M).
-- **Logic**: `MOVE`, `COMPUTE`, `DISCARD`, **conditional branching** (`IF`), and **structured loops** (`PERFORM` with TIMES, UNTIL, and VARYING).
+- **Logic**: `MOVE`, `COMPUTE`, `DISCARD`, **conditional branching** (`IF`), and **structured loops** (`PERFORM` with TIMES, UNTIL, and VARYING) and **out-of-line `PERFORM`** of paragraphs, compiled to SPIR-V functions.
 - **Expressions**: Arithmetic, **Relational** (EQUAL, GREATER, etc.), **Logical** (AND, OR, NOT), **Bitwise** (`BIT-AND`, `BIT-OR`, etc.), and **Explicit Conversions** (`FLOAT-TO-INT`, etc.).
 - **Qualification**: Support for `member OF parent` for record and push constant access.
 - **Meta**: Workgroup size configuration, Built-in mappings, and **Push Constants / Uniform Blocks / Storage Buffers**.

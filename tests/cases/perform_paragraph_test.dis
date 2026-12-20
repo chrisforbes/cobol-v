@@ -1,0 +1,164 @@
+; SPIR-V
+; Version: 1.0
+; Generator: Khronos; 0
+; Bound: 105
+; Schema: 0
+               OpCapability Shader
+          %7 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %4 "MAIN"
+               OpExecutionMode %4 LocalSize 1 1 1
+       %void = OpTypeVoid
+          %9 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+%_ptr_Private_uint = OpTypePointer Private %uint
+     %uint_1 = OpConstant %uint 1
+         %11 = OpVariable %_ptr_Private_uint Private %uint_1
+      %float = OpTypeFloat 32
+%_ptr_Private_float = OpTypePointer Private %float
+    %float_0 = OpConstant %float 0
+         %15 = OpVariable %_ptr_Private_float Private %float_0
+         %18 = OpVariable %_ptr_Private_float Private
+        %int = OpTypeInt 32 1
+%_ptr_Private_int = OpTypePointer Private %int
+      %int_4 = OpConstant %int 4
+         %20 = OpVariable %_ptr_Private_int Private %int_4
+         %23 = OpVariable %_ptr_Private_int Private
+          %1 = OpVariable %_ptr_Private_int Private
+          %2 = OpVariable %_ptr_Private_int Private
+          %3 = OpVariable %_ptr_Private_int Private
+      %int_3 = OpConstant %int 3
+      %int_0 = OpConstant %int 0
+       %bool = OpTypeBool
+      %int_1 = OpConstant %int 1
+   %float_10 = OpConstant %float 10
+  %float_100 = OpConstant %float 100
+    %float_2 = OpConstant %float 2
+%uint_747796405 = OpConstant %uint 747796405
+%uint_2891336453 = OpConstant %uint 2891336453
+     %uint_8 = OpConstant %uint 8
+%float_16777216 = OpConstant %float 16777216
+          %4 = OpFunction %void None %9
+         %24 = OpLabel
+         %25 = OpFunctionCall %void %6
+               OpStore %1 %int_0
+               OpBranch %28
+         %28 = OpLabel
+               OpLoopMerge %32 %31 None
+               OpBranch %29
+         %29 = OpLabel
+         %33 = OpLoad %int %1
+         %34 = OpSLessThan %bool %33 %int_3
+               OpBranchConditional %34 %30 %32
+         %30 = OpLabel
+         %36 = OpFunctionCall %void %5
+               OpBranch %31
+         %31 = OpLabel
+         %37 = OpIAdd %int %33 %int_1
+               OpStore %1 %37
+               OpBranch %28
+         %32 = OpLabel
+         %39 = OpLoad %int %20
+               OpStore %2 %int_0
+               OpBranch %40
+         %40 = OpLabel
+               OpLoopMerge %44 %43 None
+               OpBranch %41
+         %41 = OpLabel
+         %45 = OpLoad %int %2
+         %46 = OpSLessThan %bool %45 %39
+               OpBranchConditional %46 %42 %44
+         %42 = OpLabel
+         %47 = OpFunctionCall %void %5
+               OpBranch %43
+         %43 = OpLabel
+         %48 = OpIAdd %int %45 %int_1
+               OpStore %2 %48
+               OpBranch %40
+         %44 = OpLabel
+         %49 = OpLoad %int %20
+               OpStore %3 %int_0
+               OpBranch %50
+         %50 = OpLabel
+               OpLoopMerge %54 %53 None
+               OpBranch %51
+         %51 = OpLabel
+         %55 = OpLoad %int %3
+         %56 = OpSLessThan %bool %55 %49
+               OpBranchConditional %56 %52 %54
+         %52 = OpLabel
+         %57 = OpFunctionCall %void %5
+               OpBranch %53
+         %53 = OpLabel
+         %58 = OpIAdd %int %55 %int_1
+               OpStore %3 %58
+               OpBranch %50
+         %54 = OpLabel
+               OpBranch %59
+         %59 = OpLabel
+               OpLoopMerge %63 %62 None
+               OpBranch %60
+         %60 = OpLabel
+         %64 = OpLoad %float %15
+         %66 = OpFOrdGreaterThan %bool %64 %float_10
+               OpBranchConditional %66 %63 %61
+         %61 = OpLabel
+         %67 = OpFunctionCall %void %5
+               OpBranch %62
+         %62 = OpLabel
+               OpBranch %59
+         %63 = OpLabel
+               OpStore %23 %int_0
+               OpBranch %68
+         %68 = OpLabel
+               OpLoopMerge %72 %71 None
+               OpBranch %69
+         %69 = OpLabel
+         %73 = OpLoad %int %23
+         %74 = OpLoad %int %20
+         %75 = OpSGreaterThanEqual %bool %73 %74
+               OpBranchConditional %75 %72 %70
+         %70 = OpLabel
+         %76 = OpFunctionCall %void %5
+               OpBranch %71
+         %71 = OpLabel
+         %77 = OpLoad %int %23
+         %78 = OpIAdd %int %77 %int_1
+               OpStore %23 %78
+               OpBranch %68
+         %72 = OpLabel
+         %79 = OpLoad %float %15
+         %81 = OpFOrdGreaterThan %bool %79 %float_100
+               OpSelectionMerge %83 None
+               OpBranchConditional %81 %82 %83
+         %82 = OpLabel
+         %84 = OpFunctionCall %void %6
+               OpBranch %83
+         %83 = OpLabel
+         %85 = OpLoad %float %15
+         %87 = OpFDiv %float %85 %float_2
+               OpStore %15 %87
+               OpReturn
+               OpFunctionEnd
+          %5 = OpFunction %void None %9
+         %88 = OpLabel
+         %89 = OpFunctionCall %void %6
+         %90 = OpLoad %float %15
+         %91 = OpLoad %float %18
+         %92 = OpFAdd %float %90 %91
+               OpStore %15 %92
+               OpReturn
+               OpFunctionEnd
+          %6 = OpFunction %void None %9
+         %93 = OpLabel
+         %94 = OpLoad %uint %11
+         %96 = OpIMul %uint %94 %uint_747796405
+         %98 = OpIAdd %uint %96 %uint_2891336453
+               OpStore %11 %98
+         %99 = OpLoad %uint %11
+        %101 = OpShiftRightLogical %uint %99 %uint_8
+        %102 = OpConvertUToF %float %101
+        %104 = OpFDiv %float %102 %float_16777216
+               OpStore %18 %104
+               OpReturn
+               OpFunctionEnd
