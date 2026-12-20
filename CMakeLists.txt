@@ -158,5 +158,22 @@ if (WIN32)
         endforeach()
         add_executable(rtiow_runner demo/rtiow/runner.cpp ${RTIOW_SPVS})
         target_link_libraries(rtiow_runner PRIVATE Vulkan::Vulkan)
+
+        # Buffer Device Address tree traversal demo (zero descriptor sets)
+        set(BDA_TREE_SPV "${CMAKE_CURRENT_BINARY_DIR}/bda_tree/tree_search.spv")
+        set(BDA_TREE_VALIDATE "")
+        if (SPIRV_VAL)
+            set(BDA_TREE_VALIDATE COMMAND "${SPIRV_VAL}" --target-env vulkan1.1)
+        endif()
+        add_custom_command(
+            OUTPUT "${BDA_TREE_SPV}"
+            COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/bda_tree"
+            COMMAND cobolv "${CMAKE_CURRENT_SOURCE_DIR}/demo/bda_tree/tree_search.cob" "${BDA_TREE_SPV}"
+            ${BDA_TREE_VALIDATE} "$<$<BOOL:${SPIRV_VAL}>:${BDA_TREE_SPV}>"
+            DEPENDS cobolv "${CMAKE_CURRENT_SOURCE_DIR}/demo/bda_tree/tree_search.cob"
+            COMMENT "Compiling BDA tree shader tree_search"
+        )
+        add_executable(bda_tree_runner demo/bda_tree/runner.cpp "${BDA_TREE_SPV}")
+        target_link_libraries(bda_tree_runner PRIVATE Vulkan::Vulkan)
     endif()
 endif()
