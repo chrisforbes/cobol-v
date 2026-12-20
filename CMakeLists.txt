@@ -129,5 +129,30 @@ if (WIN32)
             COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_BINARY_DIR}/cube_fs.spv" "$<TARGET_FILE_DIR:vkcube_cobol>/cube_fs.spv"
             COMMENT "Copying compiled SPIR-V shaders next to vkcube_cobol executable"
         )
+
+        # Ray Tracing in One Weekend port: headless ray query runner plus one shader per chapter.
+        file(GLOB RTIOW_SHADERS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/demo/rtiow/*.cob")
+        # The shaders double as regression tests for the compiler, so validate them too.
+        find_program(SPIRV_VAL spirv-val HINTS "$ENV{VULKAN_SDK}/Bin" "$ENV{VULKAN_SDK}/bin")
+        set(RTIOW_VALIDATE "")
+        if (SPIRV_VAL)
+            set(RTIOW_VALIDATE COMMAND "${SPIRV_VAL}" --target-env vulkan1.1spv1.4)
+        endif()
+        set(RTIOW_SPVS "")
+        foreach(cob ${RTIOW_SHADERS})
+            get_filename_component(name "${cob}" NAME_WE)
+            set(spv "${CMAKE_CURRENT_BINARY_DIR}/rtiow/${name}.spv")
+            add_custom_command(
+                OUTPUT "${spv}"
+                COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/rtiow"
+                COMMAND cobolv "${cob}" "${spv}"
+                ${RTIOW_VALIDATE} "$<$<BOOL:${SPIRV_VAL}>:${spv}>"
+                DEPENDS cobolv "${cob}"
+                COMMENT "Compiling RTIOW shader ${name}"
+            )
+            list(APPEND RTIOW_SPVS "${spv}")
+        endforeach()
+        add_executable(rtiow_runner demo/rtiow/runner.cpp ${RTIOW_SPVS})
+        target_link_libraries(rtiow_runner PRIVATE Vulkan::Vulkan)
     endif()
 endif()
