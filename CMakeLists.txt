@@ -188,5 +188,18 @@ if (WIN32)
         )
         add_executable(bda_list_rank_runner demo/bda_list_rank/runner.cpp "${BDA_LIST_RANK_SPV}")
         target_link_libraries(bda_list_rank_runner PRIVATE Vulkan::Vulkan)
+
+        # Self-hosted COBOL-V compiler running as a Vulkan compute shader
+        set(SELFHOST_STAGE1_SPV "${CMAKE_CURRENT_BINARY_DIR}/selfhost/stage1.spv")
+        add_custom_command(
+            OUTPUT "${SELFHOST_STAGE1_SPV}"
+            COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/selfhost"
+            COMMAND cobolv "${CMAKE_CURRENT_SOURCE_DIR}/demo/selfhost/cobolv_self.cob" "${SELFHOST_STAGE1_SPV}"
+            ${BDA_TREE_VALIDATE} "$<$<BOOL:${SPIRV_VAL}>:${SELFHOST_STAGE1_SPV}>"
+            DEPENDS cobolv "${CMAKE_CURRENT_SOURCE_DIR}/demo/selfhost/cobolv_self.cob"
+            COMMENT "Compiling self-hosted COBOL-V compiler (stage 1)"
+        )
+        add_executable(selfhost_runner demo/selfhost/runner.cpp "${SELFHOST_STAGE1_SPV}")
+        target_link_libraries(selfhost_runner PRIVATE Vulkan::Vulkan)
     endif()
 endif()
